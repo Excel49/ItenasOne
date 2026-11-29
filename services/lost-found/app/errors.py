@@ -1,8 +1,12 @@
+import logging
+
 from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from psycopg import errors as pg_errors
 from starlette.exceptions import HTTPException as StarletteHTTPException
+
+logger = logging.getLogger("itenas_one.lost_found.errors")
 
 
 def response(status: int, code: str, message: str) -> JSONResponse:
@@ -23,3 +27,8 @@ def register_error_handlers(app: FastAPI) -> None:
     @app.exception_handler(pg_errors.UniqueViolation)
     async def unique_error(_request: Request, _exc: Exception):
         return response(409, "CONFLICT", "A record with the same unique value already exists")
+
+    @app.exception_handler(Exception)
+    async def unhandled_error(_request: Request, exc: Exception):
+        logger.exception("Unhandled request error", exc_info=exc)
+        return response(500, "INTERNAL_ERROR", "Internal server error")

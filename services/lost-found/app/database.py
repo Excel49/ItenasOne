@@ -1,4 +1,5 @@
 from psycopg.conninfo import make_conninfo
+from psycopg.rows import dict_row
 from psycopg_pool import ConnectionPool
 
 from .config import settings
@@ -12,4 +13,4 @@ conninfo = make_conninfo(
     application_name="itenas-one-lost-found",
     options="-c search_path=lost_found_schema,public",
 )
-pool = ConnectionPool(conninfo=conninfo, min_size=1, max_size=10, open=False)
+pool = ConnectionPool(conninfo=conninfo, kwargs={"row_factory": dict_row}, min_size=1, max_size=10, open=False)

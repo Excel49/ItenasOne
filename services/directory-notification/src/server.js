@@ -18,7 +18,7 @@ app.use(express.json({ limit: '256kb', strict: true }));
 
 app.get('/health/live', (_req, res) => res.json({ status: 'ok', service: 'directory-notification' }));
 app.get('/health/ready', asyncRoute(async (_req, res) => {
-  await pool.query('SELECT 1');
+  await pool.query('SELECT 1 FROM directory_notification_schema.service_units LIMIT 1');
   res.json({ status: 'ok', service: 'directory-notification', database: 'ok' });
 }));
 app.get('/openapi.json', (_req, res) => res.json(openapi));

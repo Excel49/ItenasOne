@@ -1,4 +1,5 @@
 from pydantic_settings import BaseSettings, SettingsConfigDict
+from pathlib import Path
 
 
 class Settings(BaseSettings):
@@ -12,6 +13,8 @@ class Settings(BaseSettings):
     DB_PASSWORD: str
     DB_SCHEMA: str = "lost_found_schema"
     INTERNAL_SERVICE_KEY: str
+    DIRECTORY_NOTIFICATION_SERVICE_URL: str = "http://directory-notification:3002"
+    UPLOADS_PATH: Path = Path("./uploads")
 
 
 settings = Settings()

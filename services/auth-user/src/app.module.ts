@@ -1,7 +1,7 @@
 import { Module } from '@nestjs/common';
 import { APP_GUARD } from '@nestjs/core';
 import { JwtModule } from '@nestjs/jwt';
-import { AuthController } from './auth/auth.controller';
+import { AuthController, InternalUsersController } from './auth/auth.controller';
 import { AuthService } from './auth/auth.service';
 import { HealthController } from './health/health.controller';
 import { DatabaseService } from './infrastructure/database.service';
@@ -17,7 +17,7 @@ if (!accessSecret || accessSecret.length < 32) {
 
 @Module({
   imports: [JwtModule.register({ secret: accessSecret, signOptions: { algorithm: 'HS256' } })],
-  controllers: [AuthController, UsersController, AdminUsersController, HealthController],
+  controllers: [AuthController, InternalUsersController, UsersController, AdminUsersController, HealthController],
   providers: [
     DatabaseService,
     AuthService,

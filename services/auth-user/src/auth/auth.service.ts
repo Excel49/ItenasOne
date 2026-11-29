@@ -1,4 +1,4 @@
-import { Injectable, Logger, UnauthorizedException, ConflictException, BadRequestException } from '@nestjs/common';
+import { Injectable, Logger, UnauthorizedException, ConflictException, BadRequestException, OnModuleInit } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
 import { DatabaseService } from '../infrastructure/database.service';
@@ -14,12 +14,42 @@ type UserRow = {
 };
 
 @Injectable()
-export class AuthService {
+export class AuthService implements OnModuleInit {
   private readonly logger = new Logger(AuthService.name);
   private readonly refreshSecret = process.env.JWT_REFRESH_SECRET;
 
   constructor(private readonly database: DatabaseService, private readonly jwt: JwtService) {
     if (!this.refreshSecret || this.refreshSecret.length < 32) throw new Error('JWT_REFRESH_SECRET must be set to at least 32 characters');
+  }
+
+  async onModuleInit() {
+    const bootstrap = {
+      nim_nip: process.env.BOOTSTRAP_ADMIN_NIM_NIP?.trim(),
+      nama: process.env.BOOTSTRAP_ADMIN_NAME?.trim(),
+      email: process.env.BOOTSTRAP_ADMIN_EMAIL?.trim().toLowerCase(),
+      password: process.env.BOOTSTRAP_ADMIN_PASSWORD,
+    };
+    const configured = Object.values(bootstrap).filter(Boolean).length;
+    if (configured === 0) return;
+    if (configured !== 4 || (bootstrap.password?.length ?? 0) < 16) {
+      throw new Error('All BOOTSTRAP_ADMIN_* variables are required together; password must be at least 16 characters');
+    }
+    const existing = await this.database.query<{ id: string; role: UserRole }>(
+      `SELECT u.id,r.name AS role FROM auth_schema.users u JOIN auth_schema.roles r ON r.id=u.role_id WHERE u.nim_nip=$1`,
+      [bootstrap.nim_nip],
+    );
+    if (existing.rowCount) {
+      if (existing.rows[0].role !== 'ADM') throw new Error('Bootstrap administrator identity already belongs to a non-ADM account');
+      this.logger.log('Bootstrap administrator is already provisioned');
+      return;
+    }
+    const hash = await bcrypt.hash(bootstrap.password!, BCRYPT_COST);
+    await this.database.query(
+      `INSERT INTO auth_schema.users(nim_nip,nama,email,password_hash,role_id)
+       SELECT $1,$2,$3,$4,id FROM auth_schema.roles WHERE name='ADM'`,
+      [bootstrap.nim_nip, bootstrap.nama, bootstrap.email, hash],
+    );
+    this.logger.warn('Created the configured bootstrap administrator account');
   }
 
   async register(dto: RegisterDto) {

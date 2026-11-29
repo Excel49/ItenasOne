@@ -38,7 +38,7 @@ def live():
 def ready():
     try:
         with pool.connection() as connection:
-            connection.execute('SELECT 1')
+            connection.execute('SELECT 1 FROM complaint_schema.categories LIMIT 1')
         return {'status': 'ok', 'service': 'complaint-ticket', 'database': 'ok'}
     except Exception as exc:
         logger.exception('Complaint database readiness check failed')

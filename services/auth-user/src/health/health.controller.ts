@@ -18,7 +18,7 @@ export class HealthController {
   @ApiOperation({ summary: 'Database readiness' })
   async ready() {
     try {
-      await this.database.query('SELECT 1');
+      await this.database.query('SELECT 1 FROM auth_schema.users LIMIT 1');
       return { status: 'ok', service: 'auth-user', database: 'ok' };
     } catch {
       throw new ServiceUnavailableException('Database is not ready');

@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, HttpStatus, Post, UseGuards } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, HttpStatus, Param, ParseUUIDPipe, Post, UseGuards } from '@nestjs/common';
 import { ApiBearerAuth, ApiOperation, ApiTags } from '@nestjs/swagger';
 import { CurrentUser } from '../common/current-user.decorator';
 import type { AuthenticatedUser } from '../security/user.guards';
@@ -32,4 +32,17 @@ export class AuthController {
   @ApiBearerAuth()
   @ApiOperation({ summary: 'End the client session; discard both tokens' })
   logout(@CurrentUser() user: AuthenticatedUser) { return this.auth.logout(user); }
+}
+
+@ApiTags('Internal')
+@Controller('auth/internal/users')
+export class InternalUsersController {
+  constructor(private readonly auth: AuthService) {}
+
+  @Get(':id')
+  @ApiOperation({ summary: 'Resolve assignment identity for an internal service' })
+  async assignmentIdentity(@Param('id', new ParseUUIDPipe()) id: string) {
+    const user = await this.auth.findById(id);
+    return { id: user.id, role: user.role, unit_id: user.unit_id, status: user.status };
+  }
 }

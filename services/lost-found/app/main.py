@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 
 from .database import pool
 from .errors import register_error_handlers
-from .routes import router
+from .routes import claim_router, router, stats_router
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s %(message)s')
 logger = logging.getLogger('itenas_one.lost_found')
@@ -27,6 +27,8 @@ app = FastAPI(
 )
 register_error_handlers(app)
 app.include_router(router)
+app.include_router(claim_router)
+app.include_router(stats_router)
 
 
 @app.get('/health/live', tags=['Health'])
@@ -38,7 +40,7 @@ def live():
 def ready():
     try:
         with pool.connection() as connection:
-            connection.execute('SELECT 1')
+            connection.execute('SELECT 1 FROM lost_found_schema.items LIMIT 1')
         return {'status': 'ok', 'service': 'lost-found', 'database': 'ok'}
     except Exception as exc:
         logger.exception('Lost & Found database readiness check failed')

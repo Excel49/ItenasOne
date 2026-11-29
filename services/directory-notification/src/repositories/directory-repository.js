@@ -12,6 +12,10 @@ export const directoryRepository = {
     const result = await pool.query(`SELECT ${unitColumns} FROM directory_notification_schema.service_units WHERE id=$1`, [id]);
     return result.rows[0] ?? null;
   },
+  async unitExists(id) {
+    const result = await pool.query('SELECT 1 FROM directory_notification_schema.service_units WHERE id=$1', [id]);
+    return result.rowCount === 1;
+  },
   async createUnit(body) {
     const result = await pool.query(
       `INSERT INTO directory_notification_schema.service_units(nama,pic_nama,kontak_email,kontak_telp) VALUES($1,$2,$3,$4) RETURNING ${unitColumns}`,

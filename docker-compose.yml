@@ -34,6 +34,7 @@ services:
       start_period: 10s
     networks:
       - database
+      - gateway_edge
 
   auth-user:
     build:
@@ -51,6 +52,10 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in .env}
       INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Set INTERNAL_SERVICE_KEY in .env}
+      BOOTSTRAP_ADMIN_NIM_NIP: ${BOOTSTRAP_ADMIN_NIM_NIP:-}
+      BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-}
+      BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
+      BOOTSTRAP_ADMIN_PASSWORD: ${BOOTSTRAP_ADMIN_PASSWORD:-}
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost}
     depends_on:
       postgres:
@@ -78,9 +83,13 @@ services:
       DB_SCHEMA: complaint_schema
       INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Set INTERNAL_SERVICE_KEY in .env}
       DIRECTORY_NOTIFICATION_SERVICE_URL: ${DIRECTORY_NOTIFICATION_SERVICE_URL:-http://directory-notification:3002}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-user:3001}
+      UPLOADS_PATH: /data/uploads
     depends_on:
       postgres:
         condition: service_healthy
+    volumes:
+      - complaint_uploads:/data/uploads
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health/ready', timeout=3)"]
       interval: 10s
@@ -103,9 +112,13 @@ services:
       DB_PASSWORD: ${LOST_FOUND_APP_PASSWORD:?Set LOST_FOUND_APP_PASSWORD in .env}
       DB_SCHEMA: lost_found_schema
       INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Set INTERNAL_SERVICE_KEY in .env}
+      DIRECTORY_NOTIFICATION_SERVICE_URL: ${DIRECTORY_NOTIFICATION_SERVICE_URL:-http://directory-notification:3002}
+      UPLOADS_PATH: /data/uploads
     depends_on:
       postgres:
         condition: service_healthy
+    volumes:
+      - lost_found_uploads:/data/uploads
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health/ready', timeout=3)"]
       interval: 10s
@@ -178,11 +191,17 @@ services:
 volumes:
   postgres_data:
     name: itenas_one_postgres_data
+  complaint_uploads:
+    name: itenas_one_complaint_uploads
+  lost_found_uploads:
+    name: itenas_one_lost_found_uploads
 
 networks:
   database:
     name: itenas_one_database
     internal: true
+  gateway_edge:
+    name: itenas_one_gateway_edge
   db_host_access:
     name: itenas_one_db_host_access
 

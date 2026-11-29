@@ -1,5 +1,6 @@
 import type { NextFunction, Request, Response } from 'express';
 import type { JwtService } from '@nestjs/jwt';
+import { Readable } from 'node:stream';
 
 type UserRole = 'MHS' | 'DSN' | 'PTG' | 'ADM';
 type AccessClaims = { sub: string; role: UserRole; unit_id?: string | null; token_use: string };
@@ -19,6 +20,7 @@ const publicRules: Array<{ method: string; pattern: RegExp }> = [
   { method: 'GET', pattern: /^\/lost-found\/items(?:\/(?:track\/[A-Za-z0-9_-]{16,128}|[0-9a-f-]{36})(?:\/guides)?)?$/i },
 ];
 
+const roles: UserRole[] = ['MHS', 'DSN', 'PTG', 'ADM'];
 const windowMs = 60_000;
 const requestCounts = new Map<string, { started: number; count: number }>();
 const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
@@ -32,7 +34,7 @@ function resolveService(path: string) {
   if (!service) return null;
   const base = process.env[service.env] ?? service.fallback;
   const downstreamPath = service.strip ? path.slice(service.strip.length) || '/' : path;
-  return { url: new URL(downstreamPath, `${base.replace(/\/$/, '')}/`).toString(), service: service.prefix };
+  return new URL(downstreamPath, `${base.replace(/\/$/, '')}/`).toString();
 }
 
 function checkRateLimit(req: Request): boolean {
@@ -47,16 +49,31 @@ function checkRateLimit(req: Request): boolean {
   return state.count <= 30;
 }
 
-function needsMhs(path: string, method: string): boolean {
-  return (path === '/complaints' && method === 'POST') || (path === '/complaints/mine' && method === 'GET');
+function requiredRole(path: string, method: string): UserRole[] | null {
+  if (path.startsWith('/auth/admin/users')) return ['ADM'];
+  if (['/directory/units', '/directory/facilities'].some((base) => path === base || path.startsWith(`${base}/`))
+      && ['POST', 'PATCH', 'DELETE'].includes(method)) return ['ADM'];
+  if (path === '/complaints/categories' && ['POST', 'PATCH', 'DELETE'].includes(method)) return ['ADM'];
+  if (/^\/lost-found\/items\/[0-9a-f-]{36}\/claims$/i.test(path) && method === 'GET') return ['MHS', 'ADM'];
+  if (path === '/complaints' && method === 'POST' || path === '/complaints/mine' && method === 'GET') return ['MHS'];
+  if (/^\/complaints\/[0-9a-f-]{36}\/additional-data$/i.test(path) && method === 'PATCH') return ['MHS'];
+  if (path === '/complaints' && method === 'GET') return ['ADM', 'PTG'];
+  if (/^\/complaints\/[0-9a-f-]{36}(?:\/history)?$/i.test(path) && method === 'GET') return ['MHS', 'ADM', 'PTG'];
+  if (/^\/complaints\/[0-9a-f-]{36}\/attachments$/i.test(path) && method === 'POST') return ['MHS'];
+  if (/^\/complaints\/[0-9a-f-]{36}\/status$/i.test(path) && method === 'PATCH') return ['ADM', 'PTG'];
+  if (/^\/complaints\/[0-9a-f-]{36}\/assignment$/i.test(path) && method === 'PATCH') return ['ADM'];
+  if (path === '/lost-found/items' && method === 'POST' || path === '/lost-found/claims/mine' && method === 'GET'
+      || /^\/lost-found\/items\/[0-9a-f-]{36}\/claims$/i.test(path) && method === 'POST') return ['MHS'];
+  if (/^\/lost-found\/claims\/[0-9a-f-]{36}\/(history|evidence)$/i.test(path) && method === 'GET') return ['MHS', 'ADM'];
+  if (path.startsWith('/lost-found/claims') || path === '/lost-found/statistics' || /^\/lost-found\/items\/[0-9a-f-]{36}\/status$/i.test(path)) return ['ADM'];
+  if (path.startsWith('/notifications')) return ['MHS', 'PTG', 'ADM'];
+  return null;
 }
 
-function needsAdmin(path: string, method: string): boolean {
-  if (path.startsWith('/auth/admin/users')) return true;
-  return ['/directory/units', '/directory/facilities'].some((base) => {
-    const matching = path === base || path.startsWith(`${base}/`);
-    return matching && ['POST', 'PATCH', 'DELETE'].includes(method);
-  });
+function isInternalPath(path: string) {
+  return path === '/internal' || path.startsWith('/internal/')
+    || path === '/auth/internal' || path.startsWith('/auth/internal/')
+    || path === '/directory/internal' || path.startsWith('/directory/internal/');
 }
 
 export function buildProxyMiddleware(jwt: JwtService) {
@@ -67,9 +84,9 @@ export function buildProxyMiddleware(jwt: JwtService) {
     const path = rawPath.replace(/^\/api\/v1/, '') || '/';
     const query = queryAt === -1 ? '' : fullPath.slice(queryAt);
 
-    if (path === '/internal' || path.startsWith('/internal/')) return responseError(res, 404, 'NOT_FOUND', 'Route was not found');
-    const destination = resolveService(path);
-    if (!destination) return responseError(res, 404, 'NOT_FOUND', 'Route was not found');
+    if (isInternalPath(path)) return responseError(res, 404, 'NOT_FOUND', 'Route was not found');
+    const baseUrl = resolveService(path);
+    if (!baseUrl) return responseError(res, 404, 'NOT_FOUND', 'Route was not found');
 
     const isPublic = publicRules.some((rule) => rule.method === req.method && rule.pattern.test(path));
     if (isPublic && !checkRateLimit(req)) return responseError(res, 429, 'RATE_LIMITED', 'Public endpoint rate limit exceeded');
@@ -83,11 +100,11 @@ export function buildProxyMiddleware(jwt: JwtService) {
       } catch {
         return responseError(res, 401, 'UNAUTHORIZED', 'Access token is invalid or expired');
       }
-      if (user.token_use !== 'access' || !isUuid(user.sub) || !['MHS', 'DSN', 'PTG', 'ADM'].includes(user.role)) {
+      if (user.token_use !== 'access' || !isUuid(user.sub) || !roles.includes(user.role)) {
         return responseError(res, 401, 'UNAUTHORIZED', 'Access token claims are invalid');
       }
-      if (needsMhs(path, req.method) && user.role !== 'MHS') return responseError(res, 403, 'FORBIDDEN', 'This operation is not enabled for your role');
-      if (needsAdmin(path, req.method) && user.role !== 'ADM') return responseError(res, 403, 'FORBIDDEN', 'Administrator role is required');
+      const allowed = requiredRole(path, req.method);
+      if (allowed && !allowed.includes(user.role)) return responseError(res, 403, 'FORBIDDEN', 'This operation is not enabled for your role');
     }
 
     const headers = new Headers();
@@ -102,23 +119,29 @@ export function buildProxyMiddleware(jwt: JwtService) {
       if (user.unit_id) headers.set('x-user-unit-id', user.unit_id);
     }
 
-    let body: string | undefined;
-    if (!['GET', 'HEAD'].includes(req.method) && req.body !== undefined && Object.keys(req.body ?? {}).length) body = JSON.stringify(req.body);
+    const init: RequestInit & { duplex?: 'half' } = { method: req.method, headers, signal: AbortSignal.timeout(15_000) };
+    if (!['GET', 'HEAD'].includes(req.method)) {
+      if (req.body !== undefined && req.body !== null && !contentType?.includes('multipart/form-data')) {
+        init.body = JSON.stringify(req.body);
+        if (!headers.has('content-type')) headers.set('content-type', 'application/json');
+      } else {
+        init.body = Readable.toWeb(req) as unknown as BodyInit;
+        init.duplex = 'half';
+      }
+    }
+
     try {
-      const upstream = await fetch(`${destination.url}${query}`, {
-        method: req.method,
-        headers,
-        body,
-        signal: AbortSignal.timeout(10_000),
-      });
+      const upstream = await fetch(`${baseUrl}${query}`, init);
       res.status(upstream.status);
-      const upstreamType = upstream.headers.get('content-type');
-      if (upstreamType) res.setHeader('content-type', upstreamType);
+      for (const header of ['content-type', 'content-disposition', 'cache-control', 'etag']) {
+        const value = upstream.headers.get(header);
+        if (value) res.setHeader(header, value);
+      }
       if (upstream.status === 204) return res.end();
       const bytes = Buffer.from(await upstream.arrayBuffer());
       return res.send(bytes);
     } catch (error) {
-      const timedOut = error instanceof Error && error.name === 'TimeoutError';
+      const timedOut = error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError');
       return responseError(res, timedOut ? 504 : 502, timedOut ? 'UPSTREAM_TIMEOUT' : 'UPSTREAM_UNAVAILABLE', timedOut ? 'Service request timed out' : 'Service is temporarily unavailable');
     }
   };
