@@ -1,0 +1,940 @@
+openapi: 3.1.0
+info:
+  title: ITENAS ONE API Gateway
+  version: 1.0.0
+  description: >-
+    Design contract for the proposal scope. Paths marked implemented are present
+    in service source; they have not all been runtime verified. Other paths are
+    design targets pending implementation and owner review. See api-contract.md
+    and rbac-matrix.md for implementation state and unresolved access policy.
+servers:
+  - url: http://localhost:3000/api/v1
+    description: Local development Gateway
+tags:
+  - name: Authentication
+  - name: Users
+  - name: Complaints
+  - name: Lost and Found
+  - name: Directory
+  - name: Notifications
+paths:
+  /auth/register:
+    post:
+      tags: [Authentication]
+      summary: Register a default MHS account
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [PUB]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/RegisterRequest'
+      responses:
+        '201':
+          description: Created user and token pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /auth/login:
+    post:
+      tags: [Authentication]
+      summary: Sign in with NIM/NIP and password
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [PUB]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Authenticated user and token pair
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AuthResponse'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /auth/refresh:
+    post:
+      tags: [Authentication]
+      summary: Exchange a refresh token
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [PUB]
+      description: Stateless refresh; logout does not revoke issued tokens.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [refresh_token]
+              properties:
+                refresh_token: {type: string}
+      responses:
+        '200': {description: New access and refresh token pair}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /auth/logout:
+    post:
+      tags: [Authentication]
+      summary: End the client session
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [MHS, DSN, PTG, ADM]
+      description: Client must discard both tokens; server-side revocation is not implemented.
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Session discard instruction}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+  /auth/profile:
+    get:
+      tags: [Users]
+      summary: Read own profile
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [MHS, DSN, PTG, ADM]
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Own public profile}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+    patch:
+      tags: [Users]
+      summary: Update own name and/or email
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [MHS, DSN, PTG, ADM]
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                nama: {type: string, maxLength: 160}
+                email: {type: string, format: email, maxLength: 254}
+      responses:
+        '200': {description: Updated own profile}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /auth/admin/users:
+    get:
+      tags: [Users]
+      summary: List users
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0}}
+      responses:
+        '200': {description: User page}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /auth/admin/users/{id}/role:
+    patch:
+      tags: [Users]
+      summary: Change user role
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [role]
+              properties:
+                role: {type: string, enum: [MHS, DSN, PTG, ADM]}
+      responses:
+        '200': {description: Role updated}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /auth/admin/users/{id}/status:
+    patch:
+      tags: [Users]
+      summary: Activate or deactivate user
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [ACTIVE, INACTIVE]}
+      responses:
+        '200': {description: User status updated}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /complaints/categories:
+    get:
+      tags: [Complaints]
+      summary: List complaint categories
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [PUB]
+      security: []
+      responses:
+        '200': {description: Category list}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /complaints:
+    post:
+      tags: [Complaints]
+      summary: Submit a facility complaint
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [MHS]
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ComplaintCreate'
+      responses:
+        '201':
+          description: Ticket created with tracking code
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TicketCreated'
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+    get:
+      tags: [Complaints]
+      summary: List management queue
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [ADM, PTG]
+      x-pending-decisions: [PTG unit/assignment scope, DSN access]
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Filtered management queue}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /complaints/mine:
+    get:
+      tags: [Complaints]
+      summary: List own complaints
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [MHS]
+      x-pending-decisions: [DSN history access]
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Own ticket summaries}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /complaints/track/{tracking_code}:
+    get:
+      tags: [Complaints]
+      summary: Public status tracking without personal information
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [PUB]
+      security: []
+      parameters:
+        - name: tracking_code
+          in: path
+          required: true
+          schema: {type: string, minLength: 16, maxLength: 128}
+      responses:
+        '200':
+          description: Privacy-safe status and status/time events
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PublicTracking'
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /complaints/{ticket_id}:
+    get:
+      tags: [Complaints]
+      summary: Read complaint detail within ownership/management scope
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [MHS, PTG, ADM]
+      x-pending-decisions: [DSN access, PTG assignment scope]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidTicketId'}]
+      responses:
+        '200': {description: Authorized ticket detail}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /complaints/{ticket_id}/history:
+    get:
+      tags: [Complaints]
+      summary: Read authorized ticket history
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [MHS, PTG, ADM]
+      x-pending-decisions: [DSN access, PTG assignment scope]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidTicketId'}]
+      responses:
+        '200': {description: Authorized status history}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /complaints/{ticket_id}/status:
+    patch:
+      tags: [Complaints]
+      summary: Apply an allowed ticket state transition
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [ADM, PTG]
+      x-pending-decisions: [PTG transition scope]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidTicketId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [Diterima, Ditolak, Data Tambahan, Diverifikasi, Ditugaskan, Diproses, Selesai]}
+                catatan: {type: [string, 'null'], maxLength: 10000}
+      responses:
+        '200': {description: Updated ticket and appended history}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /complaints/{ticket_id}/assignment:
+    patch:
+      tags: [Complaints]
+      summary: Assign a unit and optional officer
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidTicketId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [assigned_unit_id]
+              properties:
+                assigned_unit_id: {type: string, format: uuid}
+                assigned_officer_id: {type: [string, 'null'], format: uuid}
+      responses:
+        '200': {description: Assignment updated}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /complaints/{ticket_id}/attachments:
+    post:
+      tags: [Complaints]
+      summary: Upload complaint evidence
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [MHS]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidTicketId'}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [file]
+              properties:
+                file: {type: string, format: binary, description: JPG/PNG only, maximum 5 MiB}
+      responses:
+        '201': {description: Stored attachment metadata}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '413': {description: File exceeds 5 MiB}
+        '415': {description: File type is not allowed}
+  /complaints/statistics:
+    get:
+      tags: [Complaints]
+      summary: Complaint statistics and actual resolution duration
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [ADM]
+      x-pending-decisions: [whether any non-admin management role sees aggregate statistics]
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Counts and calculated durations; no asserted campus SLA target}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /complaints/statistics/export:
+    get:
+      tags: [Complaints]
+      summary: Export complaint evaluation data
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      parameters:
+        - {name: format, in: query, schema: {type: string, enum: [csv], default: csv}}
+      responses:
+        '200': {description: CSV report}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /lost-found/items:
+    get:
+      tags: [Lost and Found]
+      summary: Search public lost/found items
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [PUB]
+      security: []
+      parameters:
+        - {name: type, in: query, schema: {type: string, enum: [HILANG, TEMUAN]}}
+        - {name: category, in: query, schema: {type: string, minLength: 1, maxLength: 120}}
+        - {name: location, in: query, schema: {type: string, minLength: 1, maxLength: 240}}
+        - {name: date_from, in: query, schema: {type: string, format: date}}
+        - {name: date_to, in: query, schema: {type: string, format: date}}
+        - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 100, default: 25}}
+        - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
+      responses:
+        '200': {description: Public item list}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+    post:
+      tags: [Lost and Found]
+      summary: Report a lost or found item
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: []
+      x-pending-decisions: [anonymous versus authenticated reporting, DSN access, public item privacy]
+      security: []
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              $ref: '#/components/schemas/ItemCreate'
+      responses:
+        '201': {description: Item number and tracking code}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /lost-found/items/{item_id}:
+    get:
+      tags: [Lost and Found]
+      summary: Read public item detail
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [PUB]
+      security: []
+      parameters: [{$ref: '#/components/parameters/UuidItemId'}]
+      responses:
+        '200': {description: Public item fields only}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /lost-found/items/track/{tracking_code}:
+    get:
+      tags: [Lost and Found]
+      summary: Public item tracking without personal information
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [PUB]
+      security: []
+      parameters:
+        - name: tracking_code
+          in: path
+          required: true
+          schema: {type: string, minLength: 16, maxLength: 128}
+      responses:
+        '200': {description: Status/time timeline only}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '429': {$ref: '#/components/responses/RateLimited'}
+  /lost-found/items/{item_id}/claims:
+    post:
+      tags: [Lost and Found]
+      summary: Submit an ownership claim
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: []
+      x-pending-decisions: [claim authentication, DSN access, evidence privacy, item eligibility]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidItemId'}]
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required: [deskripsi_bukti]
+              properties:
+                deskripsi_bukti: {type: string, minLength: 1, maxLength: 10000}
+                bukti: {type: string, format: binary, description: JPG/PNG only, maximum 5 MiB}
+      responses:
+        '201': {description: Claim submitted}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /lost-found/items/{item_id}/history:
+    get:
+      tags: [Lost and Found]
+      summary: Read item history within owner/management scope
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [MHS, ADM, PTG]
+      x-pending-decisions: [DSN access, PTG assignment scope, owner policy]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidItemId'}]
+      responses:
+        '200': {description: Authorized item history}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lost-found/items/{item_id}/status:
+    patch:
+      tags: [Lost and Found]
+      summary: Apply an allowed item state transition
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [ADM, PTG]
+      x-pending-decisions: [PTG transition scope]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidItemId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [status]
+              properties:
+                status: {type: string, enum: [Dilaporkan, Dicocokkan, Klaim Diajukan, Klaim Diverifikasi, Diserahkan, Ditutup]}
+                catatan: {type: [string, 'null'], maxLength: 10000}
+      responses:
+        '200': {description: Item status updated and history appended}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /lost-found/claims/mine:
+    get:
+      tags: [Lost and Found]
+      summary: List own claims
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [MHS]
+      x-pending-decisions: [DSN access]
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Own claims}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /lost-found/claims:
+    get:
+      tags: [Lost and Found]
+      summary: List claims for verification
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [ADM]
+      x-pending-decisions: [PTG verification scope]
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Claim review queue}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /lost-found/claims/{claim_id}/decision:
+    patch:
+      tags: [Lost and Found]
+      summary: Verify or reject a claim
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [ADM]
+      x-pending-decisions: [PTG verification scope]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidClaimId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [decision]
+              properties:
+                decision: {type: string, enum: [VERIFIED, REJECTED]}
+                catatan: {type: [string, 'null'], maxLength: 10000}
+      responses:
+        '200': {description: Decision recorded in claim and item history}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /lost-found/statistics:
+    get:
+      tags: [Lost and Found]
+      summary: Lost & Found statistics and actual resolution durations
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [ADM]
+      x-pending-decisions: [statistics access for non-admin roles]
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Counts and durations from recorded data}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /lost-found/claims/{claim_id}/handover:
+    post:
+      tags: [Lost and Found]
+      summary: Record in-person item handover
+      x-implementation-status: designed-pending-implementation
+      x-allowed-roles: [ADM]
+      x-pending-decisions: [PTG handover scope]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidClaimId'}]
+      responses:
+        '200': {description: Handover timestamp recorded}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /directory/units:
+    get:
+      tags: [Directory]
+      summary: List service units
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [PUB]
+      security: []
+      responses:
+        '200': {description: Service unit list}
+    post:
+      tags: [Directory]
+      summary: Create a service unit
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nama]
+              properties:
+                nama: {type: string, maxLength: 160}
+                pic_nama: {type: [string, 'null'], maxLength: 160}
+                kontak_email: {type: [string, 'null'], format: email}
+                kontak_telp: {type: [string, 'null'], maxLength: 40}
+      responses:
+        '201': {description: Service unit created}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /directory/units/{id}:
+    get:
+      tags: [Directory]
+      summary: Read service unit details
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [PUB]
+      security: []
+      parameters: [{$ref: '#/components/parameters/UuidId'}]
+      responses:
+        '200': {description: Service unit information}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Directory]
+      summary: Update service unit
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, minProperties: 1}
+      responses:
+        '200': {description: Service unit updated}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Directory]
+      summary: Delete service unit
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidId'}]
+      responses:
+        '204': {description: Service unit deleted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /directory/facilities:
+    get:
+      tags: [Directory]
+      summary: Search facilities
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [PUB]
+      security: []
+      responses:
+        '200': {description: Facility list}
+    post:
+      tags: [Directory]
+      summary: Create a facility
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nama, jenis, gedung, deskripsi_lokasi, unit_id]
+              properties:
+                nama: {type: string, maxLength: 180}
+                jenis: {type: string, maxLength: 120}
+                gedung: {type: string, maxLength: 120}
+                lantai: {type: [string, 'null'], maxLength: 40}
+                deskripsi_lokasi: {type: string}
+                jam_operasional: {type: [string, 'null'], maxLength: 240}
+                unit_id: {type: string, format: uuid}
+      responses:
+        '201': {description: Facility created}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /directory/facilities/{id}:
+    get:
+      tags: [Directory]
+      summary: Read facility details
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [PUB]
+      security: []
+      parameters: [{$ref: '#/components/parameters/UuidId'}]
+      responses:
+        '200': {description: Facility information}
+        '404': {$ref: '#/components/responses/NotFound'}
+    patch:
+      tags: [Directory]
+      summary: Update facility
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {type: object, minProperties: 1}
+      responses:
+        '200': {description: Facility updated}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Directory]
+      summary: Delete facility
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidId'}]
+      responses:
+        '204': {description: Facility deleted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /directory/facilities/{id}/guides:
+    get:
+      tags: [Directory]
+      summary: List service guides for a facility
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [PUB]
+      security: []
+      parameters: [{$ref: '#/components/parameters/UuidId'}]
+      responses:
+        '200': {description: Guide list}
+        '404': {$ref: '#/components/responses/NotFound'}
+    post:
+      tags: [Directory]
+      summary: Add a service guide
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [judul, langkah]
+              properties:
+                judul: {type: string, maxLength: 200}
+                langkah: {type: string, maxLength: 20000}
+      responses:
+        '201': {description: Guide created}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /notifications:
+    get:
+      tags: [Notifications]
+      summary: List notifications for the authenticated recipient
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [MHS, PTG, ADM]
+      x-pending-decisions: [DSN notification access]
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Own notification list}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /notifications/{id}/read:
+    patch:
+      tags: [Notifications]
+      summary: Mark own notification as read
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [MHS, PTG, ADM]
+      x-pending-decisions: [DSN notification access]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidId'}]
+      responses:
+        '200': {description: Notification marked read}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+components:
+  securitySchemes:
+    bearerAuth:
+      type: http
+      scheme: bearer
+      bearerFormat: JWT
+  parameters:
+    UuidId:
+      name: id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    UuidTicketId:
+      name: ticket_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    UuidItemId:
+      name: item_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+    UuidClaimId:
+      name: claim_id
+      in: path
+      required: true
+      schema: {type: string, format: uuid}
+  schemas:
+    RegisterRequest:
+      type: object
+      additionalProperties: false
+      required: [nim_nip, nama, email, password]
+      properties:
+        nim_nip: {type: string, maxLength: 30}
+        nama: {type: string, maxLength: 160}
+        email: {type: string, format: email, maxLength: 254}
+        password: {type: string, minLength: 12, maxLength: 128}
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [nim_nip, password]
+      properties:
+        nim_nip: {type: string, maxLength: 254}
+        password: {type: string, maxLength: 128}
+    AuthResponse:
+      type: object
+      properties:
+        user: {type: object}
+        access_token: {type: string}
+        refresh_token: {type: string}
+    ComplaintCreate:
+      type: object
+      additionalProperties: false
+      required: [category_id, gedung, judul, deskripsi, prioritas]
+      properties:
+        category_id: {type: integer, minimum: 1}
+        gedung: {type: string, maxLength: 120}
+        ruangan: {type: [string, 'null'], maxLength: 120}
+        judul: {type: string, maxLength: 200}
+        deskripsi: {type: string, maxLength: 10000}
+        prioritas: {type: string, maxLength: 30}
+    TicketCreated:
+      type: object
+      required: [id, ticket_no, tracking_code, status, created_at]
+      properties:
+        id: {type: string, format: uuid}
+        ticket_no: {type: string, pattern: '^ITN-[0-9]{6}-[0-9]{4}$'}
+        tracking_code: {type: string}
+        status: {type: string, const: Diterima}
+        created_at: {type: string, format: date-time}
+    PublicTracking:
+      type: object
+      required: [ticket_no, status, created_at, history]
+      properties:
+        ticket_no: {type: string}
+        status: {type: string}
+        created_at: {type: string, format: date-time}
+        history:
+          type: array
+          items:
+            type: object
+            properties:
+              status: {type: string}
+              occurred_at: {type: string, format: date-time}
+    ItemCreate:
+      type: object
+      required: [type, kategori, nama_barang, deskripsi, lokasi, tanggal_kejadian]
+      properties:
+        type: {type: string, enum: [HILANG, TEMUAN]}
+        kategori: {type: string, maxLength: 120}
+        nama_barang: {type: string, maxLength: 200}
+        deskripsi: {type: string}
+        lokasi: {type: string, maxLength: 240}
+        tanggal_kejadian: {type: string, format: date}
+        foto: {type: string, format: binary, description: JPG/PNG, maximum 5 MiB}
+    ApiError:
+      type: object
+      properties:
+        error:
+          type: object
+          required: [code, message]
+          properties:
+            code: {type: string}
+            message: {type: string}
+  responses:
+    BadRequest:
+      description: Invalid body, parameter, or state transition input
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Unauthorized:
+      description: Missing, invalid, or expired access token
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Forbidden:
+      description: Role, ownership, or assignment policy denies access
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    NotFound:
+      description: Resource or tracking code not found
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    Conflict:
+      description: Duplicate identity or incompatible domain state
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+    RateLimited:
+      description: Public endpoint limit exceeded
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}

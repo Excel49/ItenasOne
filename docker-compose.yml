@@ -1,0 +1,188 @@
+name: itenas-one
+
+services:
+  api-gateway:
+    build:
+      context: ./services/api-gateway
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Set INTERNAL_SERVICE_KEY in .env}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-user:3001}
+      COMPLAINT_SERVICE_URL: ${COMPLAINT_SERVICE_URL:-http://complaint-ticket:8001}
+      LOST_FOUND_SERVICE_URL: ${LOST_FOUND_SERVICE_URL:-http://lost-found:8002}
+      DIRECTORY_NOTIFICATION_SERVICE_URL: ${DIRECTORY_NOTIFICATION_SERVICE_URL:-http://directory-notification:3002}
+    depends_on:
+      auth-user:
+        condition: service_healthy
+      complaint-ticket:
+        condition: service_healthy
+      lost-found:
+        condition: service_healthy
+      directory-notification:
+        condition: service_healthy
+    ports:
+      - "127.0.0.1:${GATEWAY_PORT:-3000}:3000"
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - database
+
+  auth-user:
+    build:
+      context: ./services/auth-user
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3001
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-itenas_one}
+      DB_USER: auth_app
+      DB_PASSWORD: ${AUTH_APP_PASSWORD:?Set AUTH_APP_PASSWORD in .env}
+      DB_SCHEMA: auth_schema
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in .env}
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Set INTERNAL_SERVICE_KEY in .env}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - database
+
+  complaint-ticket:
+    build:
+      context: ./services/complaint-ticket
+    restart: unless-stopped
+    environment:
+      PORT: 8001
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-itenas_one}
+      DB_USER: complaint_app
+      DB_PASSWORD: ${COMPLAINT_APP_PASSWORD:?Set COMPLAINT_APP_PASSWORD in .env}
+      DB_SCHEMA: complaint_schema
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Set INTERNAL_SERVICE_KEY in .env}
+      DIRECTORY_NOTIFICATION_SERVICE_URL: ${DIRECTORY_NOTIFICATION_SERVICE_URL:-http://directory-notification:3002}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8001/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - database
+
+  lost-found:
+    build:
+      context: ./services/lost-found
+    restart: unless-stopped
+    environment:
+      PORT: 8002
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-itenas_one}
+      DB_USER: lost_found_app
+      DB_PASSWORD: ${LOST_FOUND_APP_PASSWORD:?Set LOST_FOUND_APP_PASSWORD in .env}
+      DB_SCHEMA: lost_found_schema
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Set INTERNAL_SERVICE_KEY in .env}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8002/health/ready', timeout=3)"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - database
+
+  directory-notification:
+    build:
+      context: ./services/directory-notification
+    restart: unless-stopped
+    environment:
+      NODE_ENV: production
+      PORT: 3002
+      DB_HOST: postgres
+      DB_PORT: 5432
+      DB_NAME: ${POSTGRES_DB:-itenas_one}
+      DB_USER: directory_app
+      DB_PASSWORD: ${DIRECTORY_APP_PASSWORD:?Set DIRECTORY_APP_PASSWORD in .env}
+      DB_SCHEMA: directory_notification_schema
+      INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Set INTERNAL_SERVICE_KEY in .env}
+      WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost}
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3002/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 10s
+      timeout: 5s
+      retries: 6
+      start_period: 10s
+    networks:
+      - database
+
+  postgres:
+    image: postgres:17-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${POSTGRES_DB:?Copy .env.example to .env and set POSTGRES_DB}
+      POSTGRES_USER: ${POSTGRES_USER:?Set POSTGRES_USER in .env}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_HOST_AUTH_METHOD: scram-sha-256
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+      AUTH_OWNER_PASSWORD: ${AUTH_OWNER_PASSWORD:?Set AUTH_OWNER_PASSWORD in .env}
+      AUTH_APP_PASSWORD: ${AUTH_APP_PASSWORD:?Set AUTH_APP_PASSWORD in .env}
+      COMPLAINT_OWNER_PASSWORD: ${COMPLAINT_OWNER_PASSWORD:?Set COMPLAINT_OWNER_PASSWORD in .env}
+      COMPLAINT_APP_PASSWORD: ${COMPLAINT_APP_PASSWORD:?Set COMPLAINT_APP_PASSWORD in .env}
+      LOST_FOUND_OWNER_PASSWORD: ${LOST_FOUND_OWNER_PASSWORD:?Set LOST_FOUND_OWNER_PASSWORD in .env}
+      LOST_FOUND_APP_PASSWORD: ${LOST_FOUND_APP_PASSWORD:?Set LOST_FOUND_APP_PASSWORD in .env}
+      DIRECTORY_OWNER_PASSWORD: ${DIRECTORY_OWNER_PASSWORD:?Set DIRECTORY_OWNER_PASSWORD in .env}
+      DIRECTORY_APP_PASSWORD: ${DIRECTORY_APP_PASSWORD:?Set DIRECTORY_APP_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+      - ./infra/postgres/init:/docker-entrypoint-initdb.d:ro
+      - ./services:/migrations:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$${POSTGRES_USER}\" -d \"$${POSTGRES_DB}\""]
+      interval: 5s
+      timeout: 5s
+      retries: 12
+      start_period: 10s
+    networks:
+      - database
+      - db_host_access
+
+volumes:
+  postgres_data:
+    name: itenas_one_postgres_data
+
+networks:
+  database:
+    name: itenas_one_database
+    internal: true
+  db_host_access:
+    name: itenas_one_db_host_access
+

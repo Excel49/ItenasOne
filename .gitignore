@@ -1,0 +1,27 @@
+# Secrets and local configuration
+.env
+.env.*
+!.env.example
+
+# Dependencies and generated output
+node_modules/
+dist/
+build/
+coverage/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.venv/
+
+# Local uploads, database data, and backups
+storage/
+data/
+backups/
+*.dump
+
+# Editors and OS
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+
