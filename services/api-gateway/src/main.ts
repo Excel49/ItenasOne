@@ -11,7 +11,15 @@ async function bootstrap() {
   if (!process.env.INTERNAL_SERVICE_KEY) throw new Error('INTERNAL_SERVICE_KEY is required');
   const app = await NestFactory.create(AppModule, { logger: ['error', 'warn', 'log'] });
   app.use(helmet());
-  app.enableCors({ origin: process.env.WEB_ORIGIN ?? 'http://localhost', methods: ['GET', 'POST', 'PATCH', 'DELETE', 'OPTIONS'], allowedHeaders: ['Content-Type', 'Authorization'] });
+  app.enableCors({
+    origin: [
+      'http://localhost:5173',
+      'http://127.0.0.1:5173',
+    ],
+    methods: ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'OPTIONS'],
+    allowedHeaders: ['Content-Type', 'Authorization'],
+    credentials: true,
+  });
 
   const config = new DocumentBuilder()
     .setTitle('ITENAS ONE API Gateway')
