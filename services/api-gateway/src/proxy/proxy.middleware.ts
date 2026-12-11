@@ -3,7 +3,7 @@ import type { JwtService } from '@nestjs/jwt';
 import { Readable } from 'node:stream';
 
 type UserRole = 'MHS' | 'DSN' | 'PTG' | 'ADM';
-type AccessClaims = { sub: string; role: UserRole; unit_id?: string | null; token_use: string };
+type AccessClaims = { sub: string; role: UserRole; unit_id?: string | null; sid: string; token_use: string };
 
 const services = [
   { prefix: '/auth', env: 'AUTH_SERVICE_URL', fallback: 'http://auth-user:3001', strip: '' },
@@ -24,6 +24,19 @@ const roles: UserRole[] = ['MHS', 'DSN', 'PTG', 'ADM'];
 const windowMs = 60_000;
 const requestCounts = new Map<string, { started: number; count: number }>();
 const isUuid = (value: string) => /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(value);
+
+async function isSessionActive(user: AccessClaims): Promise<boolean> {
+  const authBase = (process.env.AUTH_SERVICE_URL ?? 'http://auth-user:3001').replace(/\/$/, '');
+  const response = await fetch(`${authBase}/auth/internal/sessions/validate`, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-internal-key': process.env.INTERNAL_SERVICE_KEY ?? '' },
+    body: JSON.stringify({ session_id: user.sid, user_id: user.sub, role: user.role, unit_id: user.unit_id ?? null }),
+    signal: AbortSignal.timeout(3000),
+  });
+  if (!response.ok) throw new Error(`Session validation service returned ${response.status}`);
+  const result = await response.json() as { active?: boolean };
+  return result.active === true;
+}
 
 function responseError(res: Response, status: number, code: string, message: string) {
   return res.status(status).json({ error: { code, message } });
@@ -100,8 +113,13 @@ export function buildProxyMiddleware(jwt: JwtService) {
       } catch {
         return responseError(res, 401, 'UNAUTHORIZED', 'Access token is invalid or expired');
       }
-      if (user.token_use !== 'access' || !isUuid(user.sub) || !roles.includes(user.role)) {
+      if (user.token_use !== 'access' || !isUuid(user.sub) || !isUuid(user.sid) || !roles.includes(user.role)) {
         return responseError(res, 401, 'UNAUTHORIZED', 'Access token claims are invalid');
+      }
+      try {
+        if (!await isSessionActive(user)) return responseError(res, 401, 'UNAUTHORIZED', 'Access token session is expired or revoked');
+      } catch {
+        return responseError(res, 503, 'AUTH_SERVICE_UNAVAILABLE', 'Authentication service is temporarily unavailable');
       }
       const allowed = requiredRole(path, req.method);
       if (allowed && !allowed.includes(user.role)) return responseError(res, 403, 'FORBIDDEN', 'This operation is not enabled for your role');
@@ -116,6 +134,7 @@ export function buildProxyMiddleware(jwt: JwtService) {
     if (user) {
       headers.set('x-user-id', user.sub);
       headers.set('x-user-role', user.role);
+      headers.set('x-session-id', user.sid);
       if (user.unit_id) headers.set('x-user-unit-id', user.unit_id);
     }
 

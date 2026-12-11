@@ -81,7 +81,7 @@ Proposal mengizinkan Express atau NestJS, tetapi blueprint container, tabel tang
 
 1. Proposal menyebut endpoint per kelompok, bukan path, skema payload, pagination, dan status kode per operasi; OpenAPI lengkap harus diturunkan dari FR/state sebelum frontend dibangun.
 2. Registrasi terbuka versus verifikasi email/NIM/NIP tidak ditentukan. Jangan menganggap integrasi SSO atau direktori akademik; itu di luar ruang lingkup.
-3. Mekanisme refresh token (rotasi, pencabutan saat logout, penyimpanan) belum dispesifikasikan.
+3. **Keputusan implementasi 11 Desember 2026:** refresh token dirotasi per pemakaian; satu baris sesi per login disimpan di `auth_schema.sessions`; logout dan perubahan role/status mencabut sesi; Gateway memvalidasi sesi serta role/unit terhadap Auth Service pada setiap request terautentikasi. Access token 30 menit dan refresh 7 hari. Tabel sesi tersedia; lifecycle refresh/logout/revocation diuji melalui API Gateway.
 4. Kategori, prioritas, lokasi gedung/ruangan, jam kerja, unit resmi, dan SLA nyata perlu data validasi; prototipe dapat memakai seed simulasi yang jelas diberi label.
 5. Proposal menyebut kode lacak tanpa login tetapi mewajibkan autentikasi pada activity pembuatan pengaduan; laporan barang tidak ditetapkan tegas apakah memerlukan login. Implementasi mengikuti flow pengaduan terautentikasi dan mengharuskan akun untuk klaim; kebijakan pelaporan barang anonim perlu ditetapkan sebelum kontrak final.
 6. Statistik menyebut rata-rata waktu penyelesaian/SLA dan ekspor, tetapi sumber nilai SLA dan format ekspor tidak ditentukan. Gunakan durasi aktual antara cap waktu status dan ekspor CSV sederhana setelah kontrak disepakati; jangan klaim SLA kampus resmi.

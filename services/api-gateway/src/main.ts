@@ -2,9 +2,10 @@ import 'reflect-metadata';
 import { Logger } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
-import { DocumentBuilder, SwaggerModule } from '@nestjs/swagger';
+import { SwaggerModule } from '@nestjs/swagger';
 import helmet from 'helmet';
 import { AppModule } from './app.module';
+import { openApiDocument } from './openapi.document';
 import { buildProxyMiddleware } from './proxy/proxy.middleware';
 
 async function bootstrap() {
@@ -21,13 +22,7 @@ async function bootstrap() {
     credentials: true,
   });
 
-  const config = new DocumentBuilder()
-    .setTitle('ITENAS ONE API Gateway')
-    .setDescription('Single web entry point; validates access tokens and forwards to private business services.')
-    .setVersion('1.0.0')
-    .addBearerAuth()
-    .build();
-  SwaggerModule.setup('api-docs', app, SwaggerModule.createDocument(app, config));
+  SwaggerModule.setup('api-docs', app, openApiDocument as any);
 
   app.use('/api/v1', buildProxyMiddleware(app.get(JwtService)));
   const port = Number(process.env.PORT ?? 3000);

@@ -4,7 +4,7 @@ import { CurrentUser } from '../common/current-user.decorator';
 import type { AuthenticatedUser } from '../security/user.guards';
 import { ForwardedUserGuard } from '../security/user.guards';
 import { AuthService } from './auth.service';
-import { LoginDto, RefreshDto, RegisterDto } from './auth.dto';
+import { LoginDto, RefreshDto, RegisterDto, SessionValidationDto } from './auth.dto';
 
 @ApiTags('Authentication')
 @Controller('auth')
@@ -23,7 +23,7 @@ export class AuthController {
 
   @Post('refresh')
   @HttpCode(HttpStatus.OK)
-  @ApiOperation({ summary: 'Exchange a stateless refresh token for a new token pair' })
+  @ApiOperation({ summary: 'Rotate a session-bound refresh token and issue a new token pair' })
   refresh(@Body() dto: RefreshDto) { return this.auth.refresh(dto.refresh_token); }
 
   @Post('logout')
@@ -44,5 +44,18 @@ export class InternalUsersController {
   async assignmentIdentity(@Param('id', new ParseUUIDPipe()) id: string) {
     const user = await this.auth.findById(id);
     return { id: user.id, role: user.role, unit_id: user.unit_id, status: user.status };
+  }
+
+}
+
+@ApiTags('Internal')
+@Controller('auth/internal/sessions')
+export class InternalSessionsController {
+  constructor(private readonly auth: AuthService) {}
+
+  @Post('validate')
+  @ApiOperation({ summary: 'Validate a session for the API Gateway (internal only)' })
+  async validate(@Body() body: SessionValidationDto) {
+    return { active: await this.auth.validateSession(body.session_id, body.user_id, body.role, body.unit_id ?? null) };
   }
 }

@@ -1,4 +1,4 @@
-import { IsEmail, IsNotEmpty, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsNotEmpty, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class RegisterDto {
@@ -33,5 +33,12 @@ export class RefreshDto {
   @ApiProperty()
   @IsString() @IsNotEmpty()
   refresh_token!: string;
+}
+
+export class SessionValidationDto {
+  @IsUUID() session_id!: string;
+  @IsUUID() user_id!: string;
+  @IsIn(['MHS', 'DSN', 'PTG', 'ADM']) role!: string;
+  @IsOptional() @IsUUID() unit_id?: string | null;
 }
 

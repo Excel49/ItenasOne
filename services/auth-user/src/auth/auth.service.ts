@@ -1,6 +1,7 @@
 import { Injectable, Logger, UnauthorizedException, ConflictException, BadRequestException, OnModuleInit } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import * as bcrypt from 'bcrypt';
+import { randomUUID } from 'node:crypto';
 import { DatabaseService } from '../infrastructure/database.service';
 import type { AuthenticatedUser, UserRole } from '../security/user.guards';
 import type { LoginDto, RegisterDto } from './auth.dto';
@@ -93,28 +94,65 @@ export class AuthService implements OnModuleInit {
   }
 
   async refresh(token: string) {
-    let payload: { sub?: string; token_use?: string };
+    let payload: { sub?: string; token_use?: string; sid?: string; jti?: string };
     try {
       payload = await this.jwt.verifyAsync(token, { secret: this.refreshSecret, algorithms: ['HS256'] });
     } catch {
       throw new UnauthorizedException('Invalid refresh token');
     }
-    if (payload.token_use !== 'refresh' || !payload.sub) throw new UnauthorizedException('Invalid refresh token');
+    if (payload.token_use !== 'refresh' || !payload.sub || !payload.sid || !payload.jti) throw new UnauthorizedException('Invalid refresh token');
     const user = await this.findById(payload.sub);
     if (user.status !== 'ACTIVE') throw new UnauthorizedException('Account is inactive');
-    return { user: this.publicUser(user), ...await this.issueTokens(user) };
+    const nextJti = randomUUID();
+    const rotated = await this.database.query(
+      `UPDATE auth_schema.sessions
+       SET refresh_jti=$3, expires_at=now() + interval '7 days'
+       WHERE id=$1 AND user_id=$2 AND refresh_jti=$4 AND revoked_at IS NULL AND expires_at > now()
+       RETURNING id`,
+      [payload.sid, user.id, nextJti, payload.jti],
+    );
+    if (!rotated.rowCount) throw new UnauthorizedException('Refresh token has expired, been rotated, or revoked');
+    return { user: this.publicUser(user), ...await this.signTokens(user, payload.sid, nextJti) };
   }
 
-  logout(user: AuthenticatedUser) {
+  async logout(user: AuthenticatedUser) {
+    await this.database.query(
+      'UPDATE auth_schema.sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE id=$1 AND user_id=$2',
+      [user.sessionId, user.id],
+    );
     this.logger.log(`Client ended session for user ${user.id}`);
-    return { logged_out: true, instruction: 'Discard the access and refresh tokens on the client. Stateless tokens remain valid until expiry.' };
+    return { logged_out: true, revoked: true };
   }
 
   async issueTokens(user: UserRow) {
-    const common = { sub: user.id, role: user.role, unit_id: user.unit_id ?? null };
+    const sessionId = randomUUID();
+    const refreshJti = randomUUID();
+    await this.database.query(
+      `INSERT INTO auth_schema.sessions(id,user_id,refresh_jti,expires_at)
+       VALUES($1,$2,$3,now() + interval '7 days')`,
+      [sessionId, user.id, refreshJti],
+    );
+    return this.signTokens(user, sessionId, refreshJti);
+  }
+
+  private async signTokens(user: UserRow, sessionId: string, refreshJti: string) {
+    const common = { sub: user.id, role: user.role, unit_id: user.unit_id ?? null, sid: sessionId };
     const access_token = await this.jwt.signAsync({ ...common, token_use: 'access' }, { expiresIn: '30m', algorithm: 'HS256' });
-    const refresh_token = await this.jwt.signAsync({ ...common, token_use: 'refresh' }, { secret: this.refreshSecret, expiresIn: '7d', algorithm: 'HS256' });
+    const refresh_token = await this.jwt.signAsync({ ...common, jti: refreshJti, token_use: 'refresh' }, { secret: this.refreshSecret, expiresIn: '7d', algorithm: 'HS256' });
     return { access_token, refresh_token, token_type: 'Bearer', expires_in: 1800, refresh_expires_in: 604800 };
+  }
+
+  async validateSession(sessionId: string, userId: string, role: string, unitId: string | null) {
+    const result = await this.database.query(
+      `SELECT r.name AS role,u.unit_id FROM auth_schema.sessions s
+       JOIN auth_schema.users u ON u.id=s.user_id
+       JOIN auth_schema.roles r ON r.id=u.role_id
+       WHERE s.id=$1 AND s.user_id=$2 AND s.revoked_at IS NULL
+         AND s.expires_at > now() AND u.status='ACTIVE'`,
+      [sessionId, userId],
+    );
+    const current = result.rows[0] as { role: string; unit_id: string | null } | undefined;
+    return Boolean(current && current.role === role && current.unit_id === unitId);
   }
 
   async findById(id: string): Promise<UserRow> {

@@ -50,7 +50,7 @@ class TicketRepository:
                 """INSERT INTO complaint_schema.ticket_counters(date_key,last_seq) VALUES(%s,1)
                    ON CONFLICT (date_key) DO UPDATE SET last_seq=complaint_schema.ticket_counters.last_seq+1
                    RETURNING last_seq""", (today,),
-            ).fetchone()[0]
+            ).fetchone()["last_seq"]
             if counter > 9999:
                 raise HTTPException(409, "Daily ticket number capacity has been reached")
             ticket_no = f"ITN-{today.strftime('%y%m%d')}-{counter:04d}"
@@ -119,7 +119,7 @@ class TicketRepository:
             ).fetchone()
             if not row:
                 raise HTTPException(404, "Ticket was not found")
-            if row[0] != "Data Tambahan":
+            if row["status"] != "Data Tambahan":
                 raise HTTPException(409, "Ticket is not awaiting additional information")
             updated = conn.execute(
                 "UPDATE complaint_schema.tickets SET deskripsi=%s,status='Diterima' WHERE id=%s RETURNING id,status",
@@ -189,7 +189,7 @@ class TicketRepository:
             ticket = conn.execute("SELECT status FROM complaint_schema.tickets WHERE id=%s AND reporter_id=%s FOR UPDATE", (ticket_id, reporter_id)).fetchone()
             if not ticket:
                 raise HTTPException(404, "Ticket was not found")
-            if ticket[0] not in ("Diterima", "Data Tambahan"):
+            if ticket["status"] not in ("Diterima", "Data Tambahan"):
                 raise HTTPException(409, "Evidence can only be added while a ticket is under review")
             return conn.execute(
                 "INSERT INTO complaint_schema.ticket_attachments(ticket_id,file_path,mime_type,size_bytes) VALUES(%s,%s,%s,%s) RETURNING id,ticket_id,mime_type,size_bytes,uploaded_at",

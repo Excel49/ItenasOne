@@ -2,7 +2,7 @@
   "name": "@itenas-one/api-gateway",
   "version": "0.1.0",
   "private": true,
-  "scripts": { "build": "nest build", "start": "node dist/main.js", "start:dev": "nest start --watch" },
+  "scripts": { "build": "nest build", "test": "npm run build && node --test test/*.test.cjs", "start": "node dist/main.js", "start:dev": "nest start --watch" },
   "dependencies": {
     "@nestjs/common": "^11.0.0",
     "@nestjs/core": "^11.0.0",

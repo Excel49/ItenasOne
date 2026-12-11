@@ -20,6 +20,11 @@ async def save_image(upload: UploadFile, subdirectory: str) -> tuple[str, str, i
         extension, mime = ".png", "image/png"
     else:
         raise HTTPException(415, "Only JPEG and PNG images are accepted")
+    filename_extension = Path(upload.filename or "").suffix.lower()
+    if filename_extension not in ({".jpg", ".jpeg"} if mime == "image/jpeg" else {".png"}):
+        raise HTTPException(415, "Image filename extension does not match its content")
+    if upload.content_type and upload.content_type.lower() != mime:
+        raise HTTPException(415, "Image content type does not match its content")
     name = f"{uuid4()}{extension}"
     root = settings.UPLOADS_PATH.resolve()
     destination = (root / subdirectory / name).resolve()

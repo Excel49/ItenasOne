@@ -1,12 +1,11 @@
-openapi: 3.1.0
+﻿openapi: 3.1.0
 info:
   title: ITENAS ONE API Gateway
   version: 1.0.0
   description: >-
-    Design contract for the proposal scope. Paths marked implemented are present
-    in service source; they have not all been runtime verified. Other paths are
-    design targets pending implementation and owner review. See api-contract.md
-    and rbac-matrix.md for implementation state and unresolved access policy.
+    Contract for the proposal scope. Implementation status identifies routes
+    present in source; runtime integration and remaining policy decisions are
+    documented in api-contract.md and rbac-matrix.md.
 servers:
   - url: http://localhost:3000/api/v1
     description: Local development Gateway
@@ -66,7 +65,7 @@ paths:
       summary: Exchange a refresh token
       x-implementation-status: implemented-in-source
       x-allowed-roles: [PUB]
-      description: Stateless refresh; logout does not revoke issued tokens.
+      description: Refresh tokens rotate and server-side sessions are checked by the Gateway.
       requestBody:
         required: true
         content:
@@ -86,7 +85,7 @@ paths:
       summary: End the client session
       x-implementation-status: implemented-in-source
       x-allowed-roles: [MHS, DSN, PTG, ADM]
-      description: Client must discard both tokens; server-side revocation is not implemented.
+      description: Revokes the active server-side session. The client should also discard both tokens.
       security: [{bearerAuth: []}]
       responses:
         '200': {description: Session discard instruction}
@@ -191,6 +190,73 @@ paths:
       responses:
         '200': {description: Category list}
         '429': {$ref: '#/components/responses/RateLimited'}
+    post:
+      tags: [Complaints]
+      summary: Create a complaint category
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [nama]
+              properties:
+                nama: {type: string, minLength: 1, maxLength: 120}
+                deskripsi: {type: [string, 'null'], maxLength: 1000}
+      responses:
+        '201': {description: Category created}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '409': {$ref: '#/components/responses/Conflict'}
+  /complaints/categories/{category_id}:
+    patch:
+      tags: [Complaints]
+      summary: Update a complaint category
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: category_id
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              minProperties: 1
+              properties:
+                nama: {type: string, minLength: 1, maxLength: 120}
+                deskripsi: {type: [string, 'null'], maxLength: 1000}
+                aktif: {type: boolean}
+      responses:
+        '200': {description: Category updated}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+    delete:
+      tags: [Complaints]
+      summary: Delete a complaint category
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      security: [{bearerAuth: []}]
+      parameters:
+        - name: category_id
+          in: path
+          required: true
+          schema: {type: integer, minimum: 1}
+      responses:
+        '204': {description: Category deleted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /complaints:
     post:
       tags: [Complaints]
@@ -218,7 +284,7 @@ paths:
     get:
       tags: [Complaints]
       summary: List management queue
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [ADM, PTG]
       x-pending-decisions: [PTG unit/assignment scope, DSN access]
       security: [{bearerAuth: []}]
@@ -263,7 +329,7 @@ paths:
     get:
       tags: [Complaints]
       summary: Read complaint detail within ownership/management scope
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [MHS, PTG, ADM]
       x-pending-decisions: [DSN access, PTG assignment scope]
       security: [{bearerAuth: []}]
@@ -277,7 +343,7 @@ paths:
     get:
       tags: [Complaints]
       summary: Read authorized ticket history
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [MHS, PTG, ADM]
       x-pending-decisions: [DSN access, PTG assignment scope]
       security: [{bearerAuth: []}]
@@ -291,7 +357,7 @@ paths:
     patch:
       tags: [Complaints]
       summary: Apply an allowed ticket state transition
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [ADM, PTG]
       x-pending-decisions: [PTG transition scope]
       security: [{bearerAuth: []}]
@@ -313,11 +379,35 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+  /complaints/{ticket_id}/additional-data:
+    patch:
+      tags: [Complaints]
+      summary: Submit additional information for own complaint
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [MHS]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidTicketId'}]
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required: [deskripsi]
+              properties:
+                deskripsi: {type: string, minLength: 1, maxLength: 10000}
+      responses:
+        '200': {description: Additional information recorded}
+        '400': {$ref: '#/components/responses/BadRequest'}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
   /complaints/{ticket_id}/assignment:
     patch:
       tags: [Complaints]
       summary: Assign a unit and optional officer
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [ADM]
       security: [{bearerAuth: []}]
       parameters: [{$ref: '#/components/parameters/UuidTicketId'}]
@@ -341,7 +431,7 @@ paths:
     post:
       tags: [Complaints]
       summary: Upload complaint evidence
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [MHS]
       security: [{bearerAuth: []}]
       parameters: [{$ref: '#/components/parameters/UuidTicketId'}]
@@ -365,7 +455,7 @@ paths:
     get:
       tags: [Complaints]
       summary: Complaint statistics and actual resolution duration
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [ADM]
       x-pending-decisions: [whether any non-admin management role sees aggregate statistics]
       security: [{bearerAuth: []}]
@@ -377,7 +467,7 @@ paths:
     get:
       tags: [Complaints]
       summary: Export complaint evaluation data
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [ADM]
       security: [{bearerAuth: []}]
       parameters:
@@ -408,7 +498,7 @@ paths:
     post:
       tags: [Lost and Found]
       summary: Report a lost or found item
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: []
       x-pending-decisions: [anonymous versus authenticated reporting, DSN access, public item privacy]
       security: []
@@ -435,6 +525,32 @@ paths:
         '200': {description: Public item fields only}
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
+  /lost-found/items/mine:
+    get:
+      tags: [Lost and Found]
+      summary: List own lost and found reports
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [MHS]
+      x-pending-decisions: [DSN access]
+      security: [{bearerAuth: []}]
+      responses:
+        '200': {description: Reports belonging to the authenticated user}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+  /lost-found/items/{item_id}/photo:
+    get:
+      tags: [Lost and Found]
+      summary: Retrieve a report photo within owner or management scope
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [MHS, PTG, ADM]
+      x-pending-decisions: [DSN access, PTG assignment scope, owner policy]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidItemId'}]
+      responses:
+        '200': {description: Stored JPG or PNG image}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /lost-found/items/track/{tracking_code}:
     get:
       tags: [Lost and Found]
@@ -452,10 +568,23 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '429': {$ref: '#/components/responses/RateLimited'}
   /lost-found/items/{item_id}/claims:
+    get:
+      tags: [Lost and Found]
+      summary: List claims associated with an item within management scope
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [ADM]
+      x-pending-decisions: [PTG verification scope]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidItemId'}]
+      responses:
+        '200': {description: Claim list with private evidence path omitted}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
     post:
       tags: [Lost and Found]
       summary: Submit an ownership claim
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: []
       x-pending-decisions: [claim authentication, DSN access, evidence privacy, item eligibility]
       security: [{bearerAuth: []}]
@@ -481,7 +610,7 @@ paths:
     get:
       tags: [Lost and Found]
       summary: Read item history within owner/management scope
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [MHS, ADM, PTG]
       x-pending-decisions: [DSN access, PTG assignment scope, owner policy]
       security: [{bearerAuth: []}]
@@ -495,7 +624,7 @@ paths:
     patch:
       tags: [Lost and Found]
       summary: Apply an allowed item state transition
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [ADM, PTG]
       x-pending-decisions: [PTG transition scope]
       security: [{bearerAuth: []}]
@@ -521,7 +650,7 @@ paths:
     get:
       tags: [Lost and Found]
       summary: List own claims
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [MHS]
       x-pending-decisions: [DSN access]
       security: [{bearerAuth: []}]
@@ -533,7 +662,7 @@ paths:
     get:
       tags: [Lost and Found]
       summary: List claims for verification
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [ADM]
       x-pending-decisions: [PTG verification scope]
       security: [{bearerAuth: []}]
@@ -545,7 +674,7 @@ paths:
     patch:
       tags: [Lost and Found]
       summary: Verify or reject a claim
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [ADM]
       x-pending-decisions: [PTG verification scope]
       security: [{bearerAuth: []}]
@@ -567,11 +696,39 @@ paths:
         '403': {$ref: '#/components/responses/Forbidden'}
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
+  /lost-found/claims/{claim_id}/history:
+    get:
+      tags: [Lost and Found]
+      summary: Read history for an authorized claim
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [MHS, ADM, PTG]
+      x-pending-decisions: [DSN access, PTG verification scope]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidClaimId'}]
+      responses:
+        '200': {description: Authorized claim history}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
+  /lost-found/claims/{claim_id}/evidence:
+    get:
+      tags: [Lost and Found]
+      summary: Retrieve claim evidence within owner or management scope
+      x-implementation-status: implemented-in-source
+      x-allowed-roles: [MHS, ADM, PTG]
+      x-pending-decisions: [DSN access, PTG verification scope]
+      security: [{bearerAuth: []}]
+      parameters: [{$ref: '#/components/parameters/UuidClaimId'}]
+      responses:
+        '200': {description: Stored JPG or PNG evidence}
+        '401': {$ref: '#/components/responses/Unauthorized'}
+        '403': {$ref: '#/components/responses/Forbidden'}
+        '404': {$ref: '#/components/responses/NotFound'}
   /lost-found/statistics:
     get:
       tags: [Lost and Found]
       summary: Lost & Found statistics and actual resolution durations
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [ADM]
       x-pending-decisions: [statistics access for non-admin roles]
       security: [{bearerAuth: []}]
@@ -583,7 +740,7 @@ paths:
     post:
       tags: [Lost and Found]
       summary: Record in-person item handover
-      x-implementation-status: designed-pending-implementation
+      x-implementation-status: implemented-in-source
       x-allowed-roles: [ADM]
       x-pending-decisions: [PTG handover scope]
       security: [{bearerAuth: []}]

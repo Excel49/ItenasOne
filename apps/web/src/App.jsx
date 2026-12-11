@@ -1,195 +1,321 @@
-import React, { useMemo, useState } from 'react'
+import React, { useCallback, useEffect, useMemo, useState } from 'react'
 import {
-  LayoutDashboard, ClipboardList, PackageSearch, MapPin, Bell, Settings,
-  Search, Plus, ArrowUpRight, ArrowRight, Clock3, CheckCircle2, CircleAlert,
-  Menu, X, ChevronDown, LogOut, UserRound, Building2, FileText, Filter,
-  MoreHorizontal, CalendarDays, MessageSquareText, ShieldCheck, Sparkles,
-  TrendingUp, CircleHelp, Headphones, Landmark, Mail, LockKeyhole, Eye,
-  EyeOff, UploadCloud, MapPinned, Check, ChevronRight, Home, SearchCheck
+  ArrowLeft, Bell, Building2, Check, CheckCircle2, ChevronDown, ClipboardList,
+  FileText, Home, LogOut, MapPin, Menu, PackageSearch, Plus, Search, ShieldCheck,
+  UserRound, Users, X
 } from 'lucide-react'
-import { loginUser } from './api'
+import api, { getErrorMessage, getProfile, loginUser, logoutUser, registerUser } from './api'
 
-const initialTickets = [
-  { id: 'CMP-2026-0142', title: 'Lampu koridor Gedung A mati', category: 'Fasilitas', date: '28 Nov 2026', status: 'Diproses', place: 'Gedung A · Lantai 2' },
-  { id: 'CMP-2026-0138', title: 'Kebocoran keran toilet', category: 'Sanitasi', date: '26 Nov 2026', status: 'Selesai', place: 'Gedung C · Lantai 1' },
-  { id: 'CMP-2026-0129', title: 'Kursi ruang kelas rusak', category: 'Fasilitas', date: '22 Nov 2026', status: 'Menunggu', place: 'Ruang 301' }
-]
-const navItems = [
-  { label: 'Ringkasan', icon: LayoutDashboard },
-  { label: 'Pengaduan', icon: ClipboardList },
-  { label: 'Lost & Found', icon: PackageSearch },
-  { label: 'Direktori', icon: MapPin }
-]
-const statusClass = (s) => s === 'Selesai' ? 'success' : s === 'Diproses' ? 'info' : 'warning'
+const roleLabel = { MHS: 'Mahasiswa', DSN: 'Dosen', PTG: 'Petugas', ADM: 'Administrator' }
+const roleNavigation = {
+  MHS: [['Ringkasan', Home], ['Pengaduan', ClipboardList], ['Lost & Found', PackageSearch], ['Direktori', MapPin], ['Notifikasi', Bell], ['Profil', UserRound]],
+  DSN: [['Ringkasan', Home], ['Direktori', MapPin], ['Profil', UserRound]],
+  PTG: [['Ringkasan', Home], ['Pengaduan', ClipboardList], ['Direktori', MapPin], ['Notifikasi', Bell], ['Profil', UserRound]],
+  ADM: [['Ringkasan', Home], ['Pengaduan', ClipboardList], ['Lost & Found', PackageSearch], ['Direktori', MapPin], ['Notifikasi', Bell], ['Pengguna', Users], ['Profil', UserRound]],
+}
+const ticketStates = ['Diterima', 'Ditolak', 'Data Tambahan', 'Diverifikasi', 'Ditugaskan', 'Diproses', 'Selesai']
+const ticketTransitions = { Diterima: ['Ditolak', 'Data Tambahan', 'Diverifikasi'], 'Data Tambahan': ['Diterima'], Ditugaskan: ['Diproses'], Diproses: ['Selesai'] }
+const dateLabel = (value) => value ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium', timeStyle: 'short' }).format(new Date(value)) : '—'
+const shortDate = (value) => value ? new Intl.DateTimeFormat('id-ID', { dateStyle: 'medium' }).format(new Date(value)) : '—'
+const fileFrom = (event) => event.target.files?.[0]
 
-function Brand({ small = false }) {
-  return <div className="brand"><div className="brand-mark"><span>I</span><i /></div>{!small && <div className="brand-copy"><b>ITENAS <em>ONE</em></b><small>Campus Service Platform</small></div>}</div>
+function Brand() {
+  return <div className="brand"><div className="brand-mark"><span>I</span><i /></div><div className="brand-copy"><b>ITENAS <em>ONE</em></b><small>Campus Service Platform</small></div></div>
 }
 
-function Sidebar({ active, setActive, open, close, items }) {
-  return <><div className={`sidebar-scrim ${open ? 'show' : ''}`} onClick={close} /><aside className={`sidebar ${open ? 'opened' : ''}`}>
-    <div className="sidebar-top"><Brand /><button className="icon-btn mobile-close" onClick={close}><X size={19}/></button></div>
-    <div className="workspace-label">MENU UTAMA</div>
-    <nav>{items.map(({ label, icon: Icon }) => <button key={label} className={`nav-link ${active === label ? 'active' : ''}`} onClick={() => {setActive(label); close()}}><Icon size={18}/><span>{label}</span>{label === 'Pengaduan' && <span className="nav-count">3</span>}</button>)}</nav>
-    <div className="sidebar-divider" />
-    <div className="workspace-label">LAINNYA</div>
-    <button className="nav-link" onClick={() => setActive('Bantuan')}><CircleHelp size={18}/><span>Pusat Bantuan</span></button>
-    <button className="nav-link" onClick={() => setActive('Pengaturan')}><Settings size={18}/><span>Pengaturan</span></button>
-    <div className="sidebar-bottom"><div className="help-card"><div className="help-icon"><Headphones size={17}/></div><b>Butuh bantuan?</b><p>Tim layanan siap membantu kebutuhanmu.</p><button onClick={() => setActive('Bantuan')}>Hubungi kami <ArrowRight size={14}/></button></div><div className="sidebar-foot">© 2026 ITENAS ONE <span>v1.0.0</span></div></div>
-  </aside></>
+function Field({ label, children, required = false }) {
+  return <label className="field"><span>{label}{required && <b className="required"> *</b>}</span>{children}</label>
 }
 
-function Header({ onMenu, page, user, onLogout }) {
-  return <header className="topbar"><div className="topbar-left"><button className="icon-btn menu-toggle" onClick={onMenu}><Menu size={20}/></button><div className="breadcrumb"><span>Workspace</span><ChevronRight size={14}/><b>{page}</b></div></div><div className="topbar-right"><div className="search-box"><Search size={16}/><input placeholder="Cari layanan atau laporan..." /></div><button className="icon-btn notification-btn" aria-label="Notifikasi"><Bell size={19}/><i /></button><div className="top-divider"/><button className="profile-trigger"><div className="avatar">CM</div><div className="profile-meta"><b>{user?.nama || 'Pengguna'}</b><small>{user?.roleLabel || user?.role || 'Pengguna'}</small></div><ChevronDown size={15}/></button><button className="icon-btn" title="Keluar" onClick={onLogout}><LogOut size={17}/></button></div></header>
+function Notice({ kind = 'info', children }) {
+  return <div className={`notice ${kind}`} role={kind === 'error' ? 'alert' : 'status'}>{children}</div>
 }
 
-function StatCard({ icon: Icon, label, value, note, tone, trend }) {
-  return <div className="stat-card"><div className="stat-head"><div className={`stat-icon ${tone}`}><Icon size={19}/></div><span className="stat-period">30 hari terakhir</span></div><div className="stat-value">{value}</div><div className="stat-label">{label}</div><div className="stat-foot"><span className={trend ? 'trend' : 'muted'}>{trend && <TrendingUp size={13}/>} {note}</span></div></div>
+function Login({ onLogin, onRegister, loading, error }) {
+  const [registering, setRegistering] = useState(false)
+  const [form, setForm] = useState({ nim_nip: '', nama: '', email: '', password: '' })
+  const update = (key) => (event) => setForm((current) => ({ ...current, [key]: event.target.value }))
+  const submit = (event) => {
+    event.preventDefault()
+    registering ? onRegister(form) : onLogin(form.nim_nip, form.password)
+  }
+  return <main className="auth-screen">
+    <section className="auth-brand-panel"><Brand /><div className="auth-promo"><span>ONE CAMPUS, CONNECTED SERVICES</span><h1>Layanan kampus<br /><em>dalam satu tempat.</em></h1><p>Sampaikan pengaduan, temukan informasi kampus, dan ikuti perkembangan layanan melalui satu akun.</p><ul><li><Check size={16} /> Pengaduan fasilitas</li><li><Check size={16} /> Barang hilang dan temuan</li><li><Check size={16} /> Direktori layanan kampus</li></ul></div><small className="auth-copyright">Institut Teknologi Nasional Bandung</small></section>
+    <section className="auth-form-panel"><div className="auth-form"><div className="mobile-brand"><Brand /></div><p className="eyebrow">{registering ? 'BUAT AKUN MAHASISWA' : 'SELAMAT DATANG'}</p><h2>{registering ? 'Daftar ITENAS ONE' : 'Masuk ke ITENAS ONE'}</h2><p className="subtle">{registering ? 'Registrasi mandiri membuat akun dengan peran mahasiswa.' : 'Gunakan NIM/NIP dan kata sandi akun Anda.'}</p>
+      <form onSubmit={submit}>
+        {registering && <><Field label="Nama lengkap" required><input required maxLength="160" value={form.nama} onChange={update('nama')} autoComplete="name" /></Field><Field label="Email" required><input required type="email" maxLength="254" value={form.email} onChange={update('email')} autoComplete="email" /></Field></>}
+        <Field label="NIM / NIP" required><input required maxLength="30" value={form.nim_nip} onChange={update('nim_nip')} autoComplete="username" /></Field>
+        <Field label="Kata sandi" required><input required type="password" minLength={registering ? 12 : 1} maxLength="128" value={form.password} onChange={update('password')} autoComplete={registering ? 'new-password' : 'current-password'} /></Field>
+        {error && <Notice kind="error">{error}</Notice>}
+        <button className="primary-btn full-width" type="submit" disabled={loading}>{loading ? 'Memproses…' : registering ? 'Buat akun' : 'Masuk'}</button>
+      </form>
+      <p className="auth-switch">{registering ? 'Sudah memiliki akun?' : 'Belum memiliki akun mahasiswa?'} <button type="button" onClick={() => { setRegistering(!registering); setForm({ nim_nip: '', nama: '', email: '', password: '' }) }}>{registering ? 'Masuk' : 'Daftar'}</button></p>
+    </div></section>
+  </main>
 }
 
-function Dashboard({ tickets, setActive }) {
-  return <div className="page-content">
-    <div className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> KAMPUS DALAM SATU GENGGAMAN</div><h1>Selamat siang, Cepin!</h1><p>Kelola kebutuhan layanan kampusmu dengan lebih mudah melalui ITENAS ONE.</p></div><button className="primary-btn" onClick={() => setActive('Buat Pengaduan')}><Plus size={17}/> Buat Pengaduan</button></div>
-    <div className="hero-banner"><div className="hero-copy"><span className="hero-tag">ITENAS ONE · CAMPUS SERVICES</span><h2>Semua layanan kampus,<br/><em>lebih dekat dan mudah.</em></h2><p>Sampaikan laporan, temukan informasi, dan pantau proses layanan dalam satu platform.</p><button className="hero-btn" onClick={() => setActive('Direktori')}>Jelajahi layanan <ArrowUpRight size={16}/></button></div><div className="hero-art"><div className="art-orbit orbit-one"/><div className="art-orbit orbit-two"/><div className="art-building"><Landmark size={88} strokeWidth={1.15}/></div><div className="floating-chip chip-one"><CheckCircle2 size={15}/> Layanan terhubung</div><div className="floating-chip chip-two"><Bell size={15}/> Update laporan</div><div className="art-dot dot-one"/><div className="art-dot dot-two"/></div></div>
-    <div className="section-heading"><div><h3>Aktivitas layanan</h3><p>Pantau ringkasan laporan dan aktivitasmu.</p></div><button className="text-btn" onClick={() => setActive('Pengaduan')}>Lihat semua <ArrowRight size={15}/></button></div>
-    <div className="stats-grid"><StatCard icon={FileText} label="Total Pengaduan" value="08" note="+2 laporan bulan ini" trend tone="blue"/><StatCard icon={Clock3} label="Sedang Diproses" value="03" note="Dalam penanganan" tone="orange"/><StatCard icon={CheckCircle2} label="Selesai Ditangani" value="05" note="Tuntas ditangani" tone="green"/><StatCard icon={PackageSearch} label="Aktivitas Lost & Found" value="02" note="1 barang ditemukan" tone="purple"/></div>
-    <div className="content-grid"><section className="panel tickets-panel"><div className="panel-heading"><div><h3>Pengaduan terbaru</h3><p>Perkembangan laporan yang kamu kirimkan.</p></div><button className="icon-btn" aria-label="Lainnya"><MoreHorizontal size={19}/></button></div><div className="ticket-list">{tickets.slice(0,3).map(t => <div className="ticket-row" key={t.id}><div className="ticket-symbol"><ClipboardList size={18}/></div><div className="ticket-main"><b>{t.title}</b><small>{t.id} <span>·</span> {t.date}</small></div><span className={`status-pill ${statusClass(t.status)}`}>{t.status}</span><button className="row-arrow" aria-label="Detail"><ChevronRight size={17}/></button></div>)}</div><button className="panel-link" onClick={() => setActive('Pengaduan')}>Lihat seluruh pengaduan <ArrowRight size={15}/></button></section>
-    <section className="panel quick-panel"><div className="panel-heading"><div><h3>Akses cepat</h3><p>Layanan yang sering digunakan.</p></div></div><div className="quick-list"><button onClick={() => setActive('Buat Pengaduan')}><span className="quick-icon qi-blue"><MessageSquareText size={18}/></span><span><b>Buat pengaduan</b><small>Laporkan kendala fasilitas</small></span><ChevronRight size={17}/></button><button onClick={() => setActive('Lost & Found')}><span className="quick-icon qi-orange"><PackageSearch size={18}/></span><span><b>Lost & Found</b><small>Barang hilang dan temuan</small></span><ChevronRight size={17}/></button><button onClick={() => setActive('Direktori')}><span className="quick-icon qi-green"><MapPinned size={18}/></span><span><b>Direktori kampus</b><small>Temukan fasilitas kampus</small></span><ChevronRight size={17}/></button></div></section></div>
-    <div className="bottom-note"><ShieldCheck size={17}/><span><b>Informasi akun terlindungi.</b> Gunakan ITENAS ONE sesuai kebutuhan layanan kampus.</span><ArrowUpRight size={15}/></div>
+function App() {
+  const [user, setUser] = useState(null)
+  const [authLoading, setAuthLoading] = useState(true)
+  const [authError, setAuthError] = useState('')
+  const [busy, setBusy] = useState(false)
+  const [page, setPage] = useState('Ringkasan')
+  const [mobileMenu, setMobileMenu] = useState(false)
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [loading, setLoading] = useState(false)
+  const [search, setSearch] = useState('')
+  const [complaints, setComplaints] = useState([])
+  const [categories, setCategories] = useState([])
+  const [items, setItems] = useState([])
+  const [claims, setClaims] = useState([])
+  const [units, setUnits] = useState([])
+  const [facilities, setFacilities] = useState([])
+  const [notifications, setNotifications] = useState([])
+  const [users, setUsers] = useState([])
+  const [selectedTicket, setSelectedTicket] = useState(null)
+  const [ticketHistory, setTicketHistory] = useState([])
+  const [tracking, setTracking] = useState(null)
+  const [trackCode, setTrackCode] = useState('')
+  const [claimItem, setClaimItem] = useState(null)
+  const [complaintPhoto, setComplaintPhoto] = useState(null)
+  const [itemPhoto, setItemPhoto] = useState(null)
+  const [claimPhoto, setClaimPhoto] = useState(null)
+
+  const role = user?.role || ''
+  const navigation = roleNavigation[role] || []
+  const canUseComplaints = ['MHS', 'PTG', 'ADM'].includes(role)
+  const canUseLostFound = ['MHS', 'ADM'].includes(role)
+  const visibleComplaints = useMemo(() => complaints.filter((row) => `${row.ticket_no || ''} ${row.judul || ''} ${row.status || ''}`.toLowerCase().includes(search.toLowerCase())), [complaints, search])
+  const visibleItems = useMemo(() => items.filter((row) => `${row.item_no || ''} ${row.nama_barang || ''} ${row.kategori || ''} ${row.lokasi || ''}`.toLowerCase().includes(search.toLowerCase())), [items, search])
+
+  useEffect(() => {
+    const restore = async () => {
+      if (!sessionStorage.getItem('itenas_access_token')) { setAuthLoading(false); return }
+      try { setUser(await getProfile()) } catch { sessionStorage.removeItem('itenas_access_token'); sessionStorage.removeItem('itenas_refresh_token') }
+      finally { setAuthLoading(false) }
+    }
+    const expired = () => { setUser(null); setPage('Ringkasan'); setAuthError('Sesi berakhir. Silakan masuk kembali.') }
+    window.addEventListener('itenas-auth-expired', expired)
+    restore()
+    return () => window.removeEventListener('itenas-auth-expired', expired)
+  }, [])
+
+  const loadPage = useCallback(async (target = page, currentUser = user) => {
+    if (!currentUser) return
+    setLoading(true); setError(''); setNotice('')
+    try {
+      if (target === 'Ringkasan') {
+        const jobs = []
+        if (['MHS', 'ADM', 'PTG'].includes(currentUser.role)) jobs.push(api.get(currentUser.role === 'MHS' ? '/complaints/mine' : '/complaints').then(({ data }) => setComplaints(Array.isArray(data) ? data : data.items || [])))
+        if (['MHS', 'ADM'].includes(currentUser.role)) jobs.push(api.get('/lost-found/items', { params: { limit: 6 } }).then(({ data }) => setItems(Array.isArray(data) ? data : [])))
+        if (['MHS', 'ADM', 'PTG'].includes(currentUser.role)) jobs.push(api.get('/notifications', { params: { limit: 5 } }).then(({ data }) => setNotifications(Array.isArray(data) ? data : data.items || [])))
+        await Promise.all(jobs)
+      } else if (target === 'Pengaduan') {
+        if (!canUseComplaints) throw new Error('Akses modul pengaduan belum ditetapkan untuk role Anda.')
+        const path = currentUser.role === 'MHS' ? '/complaints/mine' : '/complaints'
+        const requests = [api.get(path), api.get('/complaints/categories')]
+        if (currentUser.role === 'ADM') requests.push(api.get('/directory/units', { params: { limit: 100 } }))
+        const [{ data }, categoryResponse, unitResponse] = await Promise.all(requests)
+        setComplaints(Array.isArray(data) ? data : data.items || []); setCategories(categoryResponse.data || [])
+        if (unitResponse) setUnits(unitResponse.data || [])
+      } else if (target === 'Buat Pengaduan') {
+        const { data } = await api.get('/complaints/categories'); setCategories(data || [])
+      } else if (target === 'Lost & Found') {
+        if (!['MHS', 'ADM'].includes(currentUser.role)) throw new Error('Akses modul Lost & Found belum ditetapkan untuk role Anda.')
+        const [{ data }, claimResponse] = await Promise.all([
+          api.get('/lost-found/items', { params: { limit: 100 } }),
+          currentUser.role === 'ADM' ? api.get('/lost-found/claims', { params: { limit: 100 } }) : api.get('/lost-found/claims/mine'),
+        ])
+        setItems(Array.isArray(data) ? data : []); setClaims(claimResponse.data || [])
+      } else if (target === 'Direktori') {
+        const [{ data: facilityRows }, { data: unitRows }] = await Promise.all([api.get('/directory/facilities', { params: { limit: 100 } }), api.get('/directory/units', { params: { limit: 100 } })])
+        setFacilities(Array.isArray(facilityRows) ? facilityRows : []); setUnits(Array.isArray(unitRows) ? unitRows : [])
+      } else if (target === 'Notifikasi') {
+        const { data } = await api.get('/notifications', { params: { limit: 100 } }); setNotifications(Array.isArray(data) ? data : data.items || [])
+      } else if (target === 'Pengguna') {
+        if (currentUser.role !== 'ADM') throw new Error('Hanya administrator dapat mengelola pengguna.')
+        const { data } = await api.get('/auth/admin/users', { params: { limit: 100 } }); setUsers(data.items || [])
+      } else if (target === 'Profil') {
+        setUser(await getProfile())
+      }
+    } catch (requestError) { setError(getErrorMessage(requestError)) }
+    finally { setLoading(false) }
+  }, [page, user, canUseComplaints])
+
+  useEffect(() => { if (user) loadPage(page, user) }, [user?.id, page])
+
+  const openPage = (next) => { setPage(next); setMobileMenu(false); setSelectedTicket(null); setClaimItem(null); setSearch('') }
+  const signIn = async (nim, password) => {
+    setBusy(true); setAuthError('')
+    try { const profile = await loginUser(nim, password); setUser(profile); setPage('Ringkasan') }
+    catch (requestError) { setAuthError(getErrorMessage(requestError)) }
+    finally { setBusy(false) }
+  }
+  const signUp = async (payload) => {
+    setBusy(true); setAuthError('')
+    try { const profile = await registerUser(payload); setUser(profile); setPage('Ringkasan') }
+    catch (requestError) { setAuthError(getErrorMessage(requestError)) }
+    finally { setBusy(false) }
+  }
+  const signOut = async () => {
+    setBusy(true)
+    try { await logoutUser() } catch { /* local credentials are still cleared */ }
+    setUser(null); setPage('Ringkasan'); setBusy(false)
+  }
+  const runAction = async (action, successMessage, after = () => loadPage(page, user)) => {
+    setBusy(true); setError(''); setNotice('')
+    try { await action(); await after(); setNotice(successMessage) }
+    catch (requestError) { setError(getErrorMessage(requestError)) }
+    finally { setBusy(false) }
+  }
+
+  const openTicket = async (ticket) => {
+    setBusy(true); setError('')
+    try {
+      const [{ data }, { data: history }] = await Promise.all([api.get(`/complaints/${ticket.id}`), api.get(`/complaints/${ticket.id}/history`)]); setSelectedTicket(data); setTicketHistory(history)
+    } catch (requestError) { setError(getErrorMessage(requestError)) }
+    finally { setBusy(false) }
+  }
+  const submitComplaint = async (event) => {
+    event.preventDefault(); const form = new FormData(event.currentTarget)
+    setBusy(true); setError(''); setNotice('')
+    try {
+      const { data } = await api.post('/complaints', { category_id: Number(form.get('category_id')), gedung: form.get('gedung'), ruangan: form.get('ruangan') || null, judul: form.get('judul'), deskripsi: form.get('deskripsi'), prioritas: form.get('prioritas') })
+      let attachmentWarning = ''
+      if (complaintPhoto) {
+        try {
+          const upload = new FormData(); upload.append('file', complaintPhoto)
+          await api.post(`/complaints/${data.id}/attachments`, upload, { headers: { 'Content-Type': 'multipart/form-data' } })
+        } catch (uploadError) {
+          attachmentWarning = ` Lampiran belum tersimpan: ${getErrorMessage(uploadError)}`
+        }
+      }
+      setComplaintPhoto(null); setPage('Pengaduan'); await loadPage('Pengaduan', user); setNotice(`Pengaduan tersimpan. Nomor tiket ${data.ticket_no}; simpan kode pelacakan: ${data.tracking_code}.${attachmentWarning}`)
+    } catch (requestError) { setError(getErrorMessage(requestError)) }
+    finally { setBusy(false) }
+  }
+  const trackTicket = async (event) => {
+    event.preventDefault(); setBusy(true); setError(''); setTracking(null)
+    try { const { data } = await api.get(`/complaints/track/${encodeURIComponent(trackCode.trim())}`); setTracking(data) }
+    catch (requestError) { setError(getErrorMessage(requestError)) }
+    finally { setBusy(false) }
+  }
+  const submitItem = async (event) => {
+    event.preventDefault(); const formElement = event.currentTarget; const body = new FormData(formElement)
+    if (itemPhoto) body.append('foto', itemPhoto)
+    await runAction(() => api.post('/lost-found/items', body, { headers: { 'Content-Type': 'multipart/form-data' } }), 'Laporan barang berhasil dikirim.')
+    setItemPhoto(null); formElement.reset()
+  }
+  const submitClaim = async (event) => {
+    event.preventDefault(); const body = new FormData(event.currentTarget); if (claimPhoto) body.append('bukti', claimPhoto)
+    await runAction(() => api.post(`/lost-found/items/${claimItem.id}/claims`, body, { headers: { 'Content-Type': 'multipart/form-data' } }), 'Klaim berhasil diajukan.')
+    setClaimItem(null); setClaimPhoto(null)
+  }
+  const addFacility = async (event) => {
+    event.preventDefault(); const formElement = event.currentTarget; const body = Object.fromEntries(new FormData(formElement)); body.unit_id = String(body.unit_id)
+    await runAction(() => api.post('/directory/facilities', body), 'Fasilitas berhasil ditambahkan.', async () => { formElement.reset(); await loadPage('Direktori', user) })
+  }
+
+  if (authLoading) return <div className="boot-screen"><Brand /><p>Memeriksa sesi…</p></div>
+  if (!user) return <Login onLogin={signIn} onRegister={signUp} loading={busy} error={authError} />
+
+  const pageTitle = page === 'Ringkasan' ? 'Ringkasan' : page
+  const unread = notifications.filter((entry) => !entry.is_read).length
+  const filteredFacilities = facilities.filter((row) => `${row.nama} ${row.jenis} ${row.gedung} ${row.unit_nama || ''}`.toLowerCase().includes(search.toLowerCase()))
+
+  return <div className="workspace">
+    {mobileMenu && <button className="nav-scrim" aria-label="Tutup navigasi" onClick={() => setMobileMenu(false)} />}
+    <aside className={`side-nav ${mobileMenu ? 'open' : ''}`}><div className="side-brand"><Brand /><button className="mobile-close" onClick={() => setMobileMenu(false)} aria-label="Tutup"><X size={18} /></button></div><p className="nav-caption">LAYANAN KAMPUS</p><nav>{navigation.map(([label, Icon]) => <button key={label} className={`nav-item ${page === label ? 'active' : ''}`} onClick={() => openPage(label)}><Icon size={18} /><span>{label}</span>{label === 'Notifikasi' && unread > 0 && <b className="nav-badge">{unread}</b>}</button>)}</nav><div className="side-bottom"><div className="side-safety"><ShieldCheck size={19} /><span><b>Akses terlindungi</b><small>Hak akses mengikuti peran akun.</small></span></div><small>ITENAS ONE · Prototype</small></div></aside>
+    <main className="main-view"><header className="app-header"><div className="header-left"><button className="mobile-menu" onClick={() => setMobileMenu(true)} aria-label="Buka navigasi"><Menu size={20} /></button><span>Workspace</span><b>/</b><strong>{pageTitle}</strong></div><div className="header-user"><div className="user-avatar">{(user.nama || 'U').slice(0, 1).toUpperCase()}</div><span><b>{user.nama}</b><small>{roleLabel[role] || role}</small></span><button className="logout-button" disabled={busy} onClick={signOut} title="Keluar"><LogOut size={17} /></button></div></header>
+      <section className="page-area">
+        {error && <Notice kind="error">{error}</Notice>}{notice && <Notice kind="success">{notice}</Notice>}{loading && <Notice>Memuat data dari layanan…</Notice>}
+        {page === 'Ringkasan' && <>
+          <div className="welcome-block"><div><p className="eyebrow">PORTAL LAYANAN NONAKADEMIK</p><h1>Selamat datang, {user.nama?.split(' ')[0]}.</h1><p className="subtle">Akses layanan kampus dan pantau informasi sesuai peran akun Anda.</p></div>{role === 'MHS' && <button className="primary-btn" onClick={() => openPage('Pengaduan') }><Plus size={17} /> Buat pengaduan</button>}</div>
+          <div className="stat-grid"><article className="stat"><span>Pengaduan</span><b>{complaints.length}</b><small>{role === 'MHS' ? 'Laporan Anda' : 'Dalam antrean layanan'}</small></article><article className="stat"><span>Barang terdaftar</span><b>{items.length}</b><small>Informasi Lost & Found</small></article><article className="stat"><span>Belum dibaca</span><b>{unread}</b><small>Notifikasi layanan</small></article></div>
+          <section className="panel"><div className="panel-title"><div><h2>Pengaduan terbaru</h2><p>Data langsung dari layanan pengaduan.</p></div><button className="text-button" onClick={() => openPage('Pengaduan')}>Buka pengaduan</button></div><ComplaintTable rows={complaints.slice(0, 5)} onSelect={openTicket} empty="Belum ada pengaduan." /></section>
+          {role === 'MHS' && <div className="quick-actions"><button onClick={() => openPage('Lost & Found')}><PackageSearch /> <span><b>Lost & Found</b><small>Cari barang atau buat laporan</small></span></button><button onClick={() => openPage('Direktori')}><MapPin /> <span><b>Direktori kampus</b><small>Fasilitas dan unit layanan</small></span></button></div>}
+        </>}
+
+        {page === 'Pengaduan' && !selectedTicket && <>
+          <PageHeading title={role === 'MHS' ? 'Pengaduan saya' : 'Pengelolaan pengaduan'} description="Lihat status, detail, dan riwayat laporan." action={role === 'MHS' && <button className="primary-btn" onClick={() => openPage('Buat Pengaduan')}><Plus size={16} /> Buat pengaduan</button>} />
+          {role === 'MHS' && <form className="tracking-form" onSubmit={trackTicket}><input aria-label="Kode pelacakan" value={trackCode} onChange={(event) => setTrackCode(event.target.value)} placeholder="Masukkan kode pelacakan tiket" required /><button className="secondary-btn" disabled={busy}>Lacak tiket</button></form>}
+          {tracking && <section className="panel tracking-result"><b>{tracking.ticket_no} · {tracking.status}</b><span>Dibuat {dateLabel(tracking.created_at)}</span><ol>{tracking.history?.map((entry, index) => <li key={`${entry.status}-${index}`}>{entry.status} <small>{dateLabel(entry.occurred_at)}</small></li>)}</ol></section>}
+          {role === 'ADM' && <CategoryManagement categories={categories} units={units} busy={busy} create={(body) => runAction(() => api.post('/complaints/categories', body), 'Kategori pengaduan dibuat.', () => loadPage('Pengaduan', user))} remove={(id) => runAction(() => api.delete(`/complaints/categories/${id}`), 'Kategori dihapus.', () => loadPage('Pengaduan', user))} />}
+          <section className="panel"><div className="panel-title"><div><h2>{role === 'MHS' ? 'Laporan Anda' : 'Antrean laporan'}</h2><p>{complaints.length} laporan dimuat</p></div><SearchInput value={search} onChange={setSearch} placeholder="Cari tiket…" /></div><ComplaintTable rows={visibleComplaints} onSelect={openTicket} empty="Belum ada data laporan." /></section>
+        </>}
+
+        {page === 'Buat Pengaduan' && <><PageHeading title="Buat pengaduan" description="Lengkapi informasi kejadian. Data dikirim ke layanan pengaduan." /><form className="panel data-form" onSubmit={submitComplaint}><Field label="Kategori" required><select name="category_id" required defaultValue=""><option value="" disabled>Pilih kategori</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.nama}</option>)}</select></Field><Field label="Judul laporan" required><input name="judul" required maxLength="200" /></Field><div className="field-row"><Field label="Gedung" required><input name="gedung" required maxLength="120" /></Field><Field label="Ruangan"><input name="ruangan" maxLength="120" /></Field></div><Field label="Prioritas" required><select name="prioritas" defaultValue="Normal"><option>Rendah</option><option>Normal</option><option>Tinggi</option><option>Darurat</option></select></Field><Field label="Deskripsi" required><textarea name="deskripsi" required minLength="1" maxLength="10000" rows="5" /></Field><Field label="Foto pendukung (JPEG/PNG, maks. 5 MB)"><input type="file" accept="image/jpeg,image/png" onChange={(event) => setComplaintPhoto(fileFrom(event))} /></Field><div className="form-buttons"><button type="button" className="secondary-btn" onClick={() => openPage('Pengaduan')}>Batal</button><button className="primary-btn" disabled={busy || categories.length === 0}>{busy ? 'Mengirim…' : 'Kirim pengaduan'}</button></div></form></>}
+
+        {page === 'Pengaduan' && selectedTicket && <><button className="back-button" onClick={() => setSelectedTicket(null)}><ArrowLeft size={16} /> Kembali ke daftar</button><PageHeading title={selectedTicket.ticket_no} description={selectedTicket.judul} /><section className="panel detail-panel"><dl><dt>Status</dt><dd><Status value={selectedTicket.status} /></dd><dt>Lokasi</dt><dd>{selectedTicket.gedung}{selectedTicket.ruangan ? ` · ${selectedTicket.ruangan}` : ''}</dd><dt>Kategori</dt><dd>{categories.find((row) => row.id === selectedTicket.category_id)?.nama || selectedTicket.category_id}</dd><dt>Prioritas</dt><dd>{selectedTicket.prioritas}</dd><dt>Dibuat</dt><dd>{dateLabel(selectedTicket.created_at)}</dd><dt>Deskripsi</dt><dd>{selectedTicket.deskripsi}</dd></dl><h3>Riwayat status</h3><ol className="history-list">{ticketHistory.map((event) => <li key={event.id}><b>{event.status_baru}</b><small>{dateLabel(event.created_at)}{event.catatan ? ` · ${event.catatan}` : ''}</small></li>)}</ol></section>
+          {role === 'MHS' && selectedTicket.status === 'Data Tambahan' && <form className="inline-form" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); runAction(() => api.patch(`/complaints/${selectedTicket.id}/additional-data`, { deskripsi: form.get('deskripsi') }), 'Informasi tambahan terkirim.', async () => openTicket(selectedTicket)) }}><input name="deskripsi" required maxLength="10000" placeholder="Lengkapi informasi yang diminta petugas" /><button className="primary-btn" disabled={busy}>Kirim informasi</button></form>}
+          {role === 'ADM' && selectedTicket.status === 'Diverifikasi' && <form className="inline-form" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); runAction(() => api.patch(`/complaints/${selectedTicket.id}/assignment`, { assigned_unit_id: form.get('assigned_unit_id'), assigned_officer_id: form.get('assigned_officer_id') || null }), 'Pengaduan berhasil ditugaskan.', async () => openTicket(selectedTicket)) }}><select name="assigned_unit_id" required defaultValue=""><option value="" disabled>Pilih unit penanganan</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.nama}</option>)}</select><input name="assigned_officer_id" placeholder="UUID petugas (opsional)" /><button className="primary-btn" disabled={busy || units.length === 0}>Tugaskan</button></form>}
+          {['PTG', 'ADM'].includes(role) && (ticketTransitions[selectedTicket.status] || []).length > 0 && <form className="inline-form" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); runAction(() => api.patch(`/complaints/${selectedTicket.id}/status`, { status: form.get('status'), catatan: form.get('catatan') || null }), 'Status pengaduan diperbarui.', async () => openTicket(selectedTicket)) }}><select name="status" defaultValue="">{(ticketTransitions[selectedTicket.status] || []).map((state) => <option key={state}>{state}</option>)}</select><input name="catatan" placeholder="Catatan tindak lanjut (opsional)" /><button className="primary-btn" disabled={busy}>Simpan status</button></form>}</>}
+
+        {page === 'Lost & Found' && <><PageHeading title="Lost & Found" description="Cari laporan barang hilang dan temuan di lingkungan kampus." />{role === 'MHS' && <form className="panel data-form compact" onSubmit={submitItem}><h2>Buat laporan barang</h2><div className="field-row"><Field label="Jenis laporan" required><select name="type"><option value="HILANG">Barang hilang</option><option value="TEMUAN">Barang ditemukan</option></select></Field><Field label="Kategori" required><input name="kategori" required maxLength="120" /></Field></div><div className="field-row"><Field label="Nama barang" required><input name="nama_barang" required maxLength="200" /></Field><Field label="Tanggal kejadian" required><input name="tanggal_kejadian" type="date" required /></Field></div><Field label="Lokasi" required><input name="lokasi" required maxLength="240" /></Field><Field label="Deskripsi" required><textarea name="deskripsi" required maxLength="10000" rows="3" /></Field><Field label="Foto (JPEG/PNG, maks. 5 MB)"><input type="file" accept="image/jpeg,image/png" onChange={(event) => setItemPhoto(fileFrom(event))} /></Field><button className="primary-btn" disabled={busy}>{busy ? 'Mengirim…' : 'Kirim laporan'}</button></form>}<section className="panel"><div className="panel-title"><div><h2>Daftar barang</h2><p>Hasil dari database kampus.</p></div><SearchInput value={search} onChange={setSearch} placeholder="Cari nama/kategori/lokasi" /></div><ItemGrid rows={visibleItems} canClaim={role === 'MHS'} canManage={role === 'ADM'} busy={busy} onClaim={setClaimItem} onClose={(id) => runAction(() => api.patch(`/lost-found/items/${id}/status`, { status: 'Ditutup' }), 'Laporan barang ditutup.')} /></section>
+          {role === 'ADM' && <section className="panel"><div className="panel-title"><div><h2>Antrean klaim</h2><p>Verifikasi klaim dan catat serah terima langsung di service.</p></div></div><ClaimList claims={claims} busy={busy} decide={(id, decision) => runAction(() => api.patch(`/lost-found/claims/${id}/decision`, { decision }), 'Keputusan klaim tersimpan.')} handover={(id) => runAction(() => api.post(`/lost-found/claims/${id}/handover`), 'Serah terima tercatat.')} /></section>}
+        </>}
+
+        {page === 'Direktori' && <><PageHeading title="Direktori kampus" description="Informasi fasilitas, unit layanan, dan panduan kampus." /><section className="panel"><div className="panel-title"><div><h2>Fasilitas dan layanan</h2><p>{facilities.length} entri tersedia</p></div><SearchInput value={search} onChange={setSearch} placeholder="Cari fasilitas…" /></div>{role === 'ADM' && <FacilityForm units={units} onSubmit={addFacility} busy={busy} />}<div className="facility-grid">{filteredFacilities.map((facility) => <FacilityCard key={facility.id} facility={facility} />)}{!loading && filteredFacilities.length === 0 && <Empty text="Belum ada fasilitas yang cocok." />}</div></section><section className="panel"><div className="panel-title"><div><h2>Unit layanan</h2><p>Kontak resmi unit kampus.</p></div></div>{role === 'ADM' && <UnitForm busy={busy} onSubmit={(body) => runAction(() => api.post('/directory/units', body), 'Unit layanan dibuat.', () => loadPage('Direktori', user))} />}<div className="unit-grid">{units.map((unit) => <article className="unit-card" key={unit.id}><Building2 size={19} /><div><b>{unit.nama}</b><small>{unit.pic_nama || 'Unit layanan'}</small>{unit.kontak_email && <a href={`mailto:${unit.kontak_email}`}>{unit.kontak_email}</a>}{unit.kontak_telp && <a href={`tel:${unit.kontak_telp}`}>{unit.kontak_telp}</a>}</div></article>)}{!loading && units.length === 0 && <Empty text="Belum ada unit layanan." />}</div></section></>}
+
+        {page === 'Notifikasi' && <><PageHeading title="Notifikasi" description="Pemberitahuan terkait laporan dan layanan Anda." /><section className="panel notification-list">{notifications.map((entry) => <article key={entry.id} className={`notification-row ${entry.is_read ? '' : 'unread'}`}><div className="notification-icon"><Bell size={17} /></div><div><b>{entry.judul}</b><p>{entry.pesan}</p><small>{dateLabel(entry.created_at)}</small></div>{!entry.is_read && <button className="secondary-btn" disabled={busy} onClick={() => runAction(() => api.patch(`/notifications/${entry.id}/read`), 'Notifikasi ditandai dibaca.')}>Tandai dibaca</button>}</article>)}{!loading && notifications.length === 0 && <Empty text="Belum ada notifikasi." />}</section></>}
+
+        {page === 'Pengguna' && <><PageHeading title="Pengelolaan pengguna" description="Ubah peran dan status akun sesuai kewenangan administrator." /><section className="panel"><UserTable users={users} busy={busy} update={(id, fields) => runAction(() => api.patch(`/auth/admin/users/${id}/${fields.role ? 'role' : 'status'}`, fields), 'Data pengguna diperbarui.')} /></section></>}
+
+        {page === 'Profil' && <><PageHeading title="Profil akun" description="Perbarui informasi profil Anda." /><form className="panel data-form compact" onSubmit={(event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget)); runAction(async () => { const { data } = await api.patch('/auth/profile', body); setUser(data) }, 'Profil berhasil diperbarui.') }}><Field label="NIM / NIP"><input value={user.nim_nip || ''} disabled /></Field><Field label="Nama lengkap" required><input name="nama" defaultValue={user.nama || ''} required maxLength="160" /></Field><Field label="Email" required><input name="email" type="email" defaultValue={user.email || ''} required maxLength="254" /></Field><Field label="Peran"><input value={`${roleLabel[role] || role}${user.unit_id ? ` · Unit ${user.unit_id}` : ''}`} disabled /></Field><button className="primary-btn" disabled={busy}>Simpan profil</button></form></>}
+      </section>
+    </main>
+    {claimItem && <div className="modal-backdrop" role="presentation" onMouseDown={(event) => { if (event.target === event.currentTarget) setClaimItem(null) }}><form className="panel claim-modal data-form compact" onSubmit={submitClaim}><button type="button" className="modal-close" onClick={() => setClaimItem(null)} aria-label="Tutup"><X size={18} /></button><h2>Ajukan klaim barang</h2><p>{claimItem.nama_barang} · {claimItem.item_no}</p><Field label="Jelaskan bukti kepemilikan" required><textarea name="deskripsi_bukti" required maxLength="10000" rows="4" /></Field><Field label="Lampiran bukti (JPEG/PNG, maks. 5 MB)"><input type="file" accept="image/jpeg,image/png" onChange={(event) => setClaimPhoto(fileFrom(event))} /></Field><button className="primary-btn" disabled={busy}>Kirim klaim</button></form></div>}
   </div>
 }
 
-function Complaints({ tickets, setTickets, setActive }) {
-  const [query, setQuery] = useState('')
-  const filtered = tickets.filter(t => `${t.id} ${t.title} ${t.status}`.toLowerCase().includes(query.toLowerCase()))
-  return <div className="page-content"><div className="page-title-row"><div><div className="eyebrow">LAYANAN PENGADUAN</div><h1>Pengaduan Saya</h1><p>Kelola dan pantau seluruh laporan fasilitas kampusmu.</p></div><button className="primary-btn" onClick={() => setActive('Buat Pengaduan')}><Plus size={17}/> Buat Pengaduan</button></div><div className="mini-stats"><div><b>{tickets.length.toString().padStart(2,'0')}</b><span>Total laporan</span></div><div><b>{tickets.filter(t=>t.status==='Diproses').length.toString().padStart(2,'0')}</b><span>Diproses</span></div><div><b>{tickets.filter(t=>t.status==='Selesai').length.toString().padStart(2,'0')}</b><span>Selesai</span></div></div><section className="panel table-panel"><div className="table-toolbar"><div className="search-box table-search"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cari nomor tiket atau judul..." /></div><button className="secondary-btn"><Filter size={15}/> Filter</button></div><div className="table-wrap"><table><thead><tr><th>Nomor tiket</th><th>Judul laporan</th><th>Lokasi</th><th>Tanggal</th><th>Status</th><th></th></tr></thead><tbody>{filtered.map(t=><tr key={t.id}><td className="ticket-id">{t.id}</td><td><b>{t.title}</b><small>{t.category}</small></td><td>{t.place}</td><td>{t.date}</td><td><span className={`status-pill ${statusClass(t.status)}`}>{t.status}</span></td><td><button className="row-arrow"><ChevronRight size={17}/></button></td></tr>)}</tbody></table>{filtered.length===0&&<div className="empty-state">Tidak ada laporan yang cocok dengan pencarian.</div>}</div></section></div>
+function PageHeading({ title, description, action }) { return <div className="page-heading"><div><p className="eyebrow">ITENAS ONE</p><h1>{title}</h1><p className="subtle">{description}</p></div>{action}</div> }
+function SearchInput({ value, onChange, placeholder }) { return <label className="search-input"><Search size={16} /><input value={value} onChange={(event) => onChange(event.target.value)} placeholder={placeholder} /></label> }
+function Empty({ text }) { return <div className="empty-state">{text}</div> }
+function Status({ value }) { const color = value === 'Selesai' || value === 'Diserahkan' ? 'success' : ['Ditolak', 'Ditutup'].includes(value) ? 'danger' : ['Diproses', 'Ditugaskan', 'Diverifikasi'].includes(value) ? 'info' : 'warning'; return <span className={`status ${color}`}>{value}</span> }
+
+function ComplaintTable({ rows, onSelect, empty }) {
+  if (!rows.length) return <Empty text={empty} />
+  return <div className="responsive-table"><table><thead><tr><th>Nomor tiket</th><th>Judul</th><th>Lokasi</th><th>Tanggal</th><th>Status</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.ticket_no}</td><td>{row.judul}</td><td>{row.gedung}{row.ruangan ? ` · ${row.ruangan}` : ''}</td><td>{shortDate(row.created_at)}</td><td><Status value={row.status} /></td><td><button className="text-button" onClick={() => onSelect(row)}>Detail</button></td></tr>)}</tbody></table></div>
 }
 
-function CreateComplaint({ onBack, onSubmit }) {
-  const [form, setForm] = useState({ title:'', category:'Fasilitas', location:'', description:'' })
-  const update = (key,value)=>setForm({...form,[key]:value})
-  return <div className="page-content form-page"><button className="back-link" onClick={onBack}>‹ Kembali ke pengaduan</button><div className="page-title-row"><div><div className="eyebrow">FORMULIR LAYANAN</div><h1>Buat Pengaduan</h1><p>Sampaikan kendala yang kamu temukan di lingkungan kampus.</p></div></div><div className="form-layout"><section className="panel form-panel"><div className="form-section-title"><div className="step-number">01</div><div><b>Informasi pengaduan</b><small>Lengkapi informasi laporan dengan jelas.</small></div></div><label>Judul laporan <span>*</span><input value={form.title} onChange={e=>update('title',e.target.value)} placeholder="Contoh: Lampu ruang kelas tidak menyala"/></label><label>Kategori laporan <span>*</span><select value={form.category} onChange={e=>update('category',e.target.value)}><option>Fasilitas</option><option>Kebersihan</option><option>Sanitasi</option><option>Keamanan</option><option>Lainnya</option></select></label><label>Lokasi kejadian <span>*</span><input value={form.location} onChange={e=>update('location',e.target.value)} placeholder="Contoh: Gedung A, lantai 2, ruang 201"/></label><label>Deskripsi <span>*</span><textarea rows="5" value={form.description} onChange={e=>update('description',e.target.value)} placeholder="Jelaskan kondisi atau kendala yang kamu temukan..."/></label><div className="upload-box"><UploadCloud size={22}/><b>Tambahkan foto pendukung</b><small>Fitur unggah akan dihubungkan pada integrasi backend.</small></div><div className="form-actions"><button className="secondary-btn" onClick={onBack}>Batal</button><button className="primary-btn" onClick={()=>onSubmit(form)} disabled={!form.title||!form.location||!form.description}>Kirim Pengaduan <ArrowRight size={16}/></button></div></section><aside className="form-aside"><div className="aside-info"><div className="aside-icon"><ShieldCheck size={20}/></div><b>Data laporan yang baik</b><p>Berikan lokasi yang spesifik dan deskripsi yang jelas agar petugas dapat memahami kendala.</p></div><div className="aside-info pale"><div className="aside-icon"><Clock3 size={20}/></div><b>Pantau perkembangan</b><p>Setelah laporan dikirim, nomor tiket digunakan untuk memantau status penanganan.</p></div></aside></div></div>
+function ItemGrid({ rows, canClaim, canManage, busy, onClaim, onClose }) {
+  if (!rows.length) return <Empty text="Belum ada laporan barang." />
+  return <div className="item-grid">{rows.map((item) => <article className="item-card" key={item.id}><div className="item-card-head"><PackageSearch size={20} /><Status value={item.status} /></div><p className="eyebrow">{item.type === 'HILANG' ? 'BARANG HILANG' : 'BARANG TEMUAN'}</p><h3>{item.nama_barang}</h3><p>{item.deskripsi}</p><small>{item.kategori} · {item.lokasi} · {shortDate(item.tanggal_kejadian)}</small><div className="item-card-foot"><span>{item.item_no}</span>{canClaim && item.status === 'Dicocokkan' && <button className="secondary-btn" onClick={() => onClaim(item)}>Ajukan klaim</button>}{canManage && item.status === 'Diserahkan' && <button className="secondary-btn" disabled={busy} onClick={() => onClose(item.id)}>Tutup laporan</button>}</div></article>)}</div>
 }
 
-function LostFound() {
-  const [tab,setTab]=useState('Semua')
-  const items=[{name:'Botol minum hitam',type:'Ditemukan',place:'Perpustakaan',date:'28 Nov 2026',color:'dark',symbol:'B'},{name:'Kartu mahasiswa',type:'Ditemukan',place:'Area parkir timur',date:'27 Nov 2026',color:'blue',symbol:'K'},{name:'Earbuds putih',type:'Kehilangan',place:'Gedung C',date:'26 Nov 2026',color:'light',symbol:'E'}]
-  const list=items.filter(x=>tab==='Semua'||x.type===tab)
-  return <div className="page-content"><div className="page-title-row"><div><div className="eyebrow">LAYANAN BARANG</div><h1>Lost & Found</h1><p>Temukan barang yang hilang atau bantu kembalikan barang temuan.</p></div><button className="primary-btn"><Plus size={17}/> Buat Laporan</button></div><div className="lost-hero"><div><span className="hero-tag">SALING BANTU DI LINGKUNGAN KAMPUS</span><h2>Barang hilang? <em>Mari temukan kembali.</em></h2><p>Lihat daftar barang temuan atau sampaikan informasi barang yang kamu cari.</p></div><div className="lost-illustration"><PackageSearch size={74} strokeWidth={1.2}/></div></div><div className="section-heading"><div><h3>Daftar barang</h3><p>Informasi barang hilang dan temuan.</p></div><div className="tabs">{['Semua','Ditemukan','Kehilangan'].map(t=><button className={tab===t?'selected':''} onClick={()=>setTab(t)} key={t}>{t}</button>)}</div></div><div className="lost-grid">{list.map((x,i)=><div className="lost-card" key={i}><div className={`lost-image ${x.color}`}><span>{x.symbol}</span><small>{x.type}</small></div><div className="lost-card-body"><b>{x.name}</b><span><MapPin size={13}/>{x.place}</span><small><CalendarDays size={13}/>{x.date}</small><button className="text-btn">Lihat detail <ArrowRight size={14}/></button></div></div>)}</div></div>
+function ClaimList({ claims, busy, decide, handover }) {
+  if (!claims.length) return <Empty text="Belum ada klaim." />
+  return <div className="claim-list">{claims.map((claim) => <article key={claim.id}><div><b>Klaim {claim.id.slice(0, 8)}</b><p>{claim.deskripsi_bukti}</p><small>Barang {claim.item_id} · pemohon {claim.claimant_id}</small><Status value={claim.status} /></div><div className="claim-actions">{claim.status === 'Diajukan' && <><button className="secondary-btn" disabled={busy} onClick={() => decide(claim.id, 'REJECTED')}>Tolak</button><button className="primary-btn" disabled={busy} onClick={() => decide(claim.id, 'VERIFIED')}>Verifikasi</button></>}{claim.status === 'Diverifikasi' && <button className="primary-btn" disabled={busy} onClick={() => handover(claim.id)}>Catat serah terima</button>}</div></article>)}</div>
 }
 
-function Directory() {
-  const [query,setQuery]=useState('')
-  const entries=[['Perpustakaan','Akademik & Pembelajaran','Gedung A · Lantai 1','BookOpen'],['Biro Administrasi Akademik','Administrasi','Gedung Rektorat','Building2'],['Klinik ITENAS','Kesehatan','Area kampus utama','HeartPulse'],['Pusat Teknologi Informasi','Teknologi Informasi','Gedung C · Lantai 2','Monitor'],['Masjid','Fasilitas Umum','Area tengah kampus','Landmark'],['Student Center','Kemahasiswaan','Gedung Student Center','Users']]
-  const filtered=entries.filter(x=>x.join(' ').toLowerCase().includes(query.toLowerCase()))
-  return <div className="page-content"><div className="page-title-row"><div><div className="eyebrow">INFORMASI KAMPUS</div><h1>Direktori Kampus</h1><p>Temukan fasilitas dan layanan yang tersedia di lingkungan ITENAS.</p></div></div><div className="directory-search"><Search size={19}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cari fasilitas, unit, atau layanan..."/><span>⌘ K</span></div><div className="directory-cats"><button className="selected">Semua layanan</button><button>Akademik</button><button>Fasilitas umum</button><button>Kesehatan</button><button>Administrasi</button></div><div className="directory-grid">{filtered.map((x,i)=><div className="directory-card" key={i}><div className="directory-icon"><Building2 size={21}/></div><div className="directory-card-content"><span>{x[1]}</span><b>{x[0]}</b><small><MapPin size={13}/>{x[2]}</small></div><button className="row-arrow"><ArrowUpRight size={17}/></button></div>)}</div>{filtered.length===0&&<div className="empty-state">Fasilitas tidak ditemukan.</div>}</div>
+function CategoryManagement({ categories, units, busy, create, remove }) {
+  return <section className="panel category-management"><div className="panel-title"><div><h2>Kategori pengaduan</h2><p>Kelola pilihan kategori yang digunakan formulir MHS.</p></div></div><details><summary>Tambah kategori</summary><form className="field-row" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); create({ nama: form.get('nama'), prioritas_default: form.get('prioritas_default'), unit_default_id: form.get('unit_default_id') || null }) }}><Field label="Nama kategori" required><input name="nama" required maxLength="120" /></Field><Field label="Prioritas default" required><select name="prioritas_default" defaultValue="Normal"><option>Rendah</option><option>Normal</option><option>Tinggi</option><option>Darurat</option></select></Field><Field label="Unit default"><select name="unit_default_id" defaultValue=""><option value="">Belum ditentukan</option>{units.map((unit) => <option value={unit.id} key={unit.id}>{unit.nama}</option>)}</select></Field><button className="primary-btn" disabled={busy}>Simpan kategori</button></form></details><div className="category-list">{categories.map((category) => <div key={category.id}><span><b>{category.nama}</b><small>Prioritas default: {category.prioritas_default}</small></span><button className="secondary-btn" disabled={busy} onClick={() => remove(category.id)}>Hapus</button></div>)}{categories.length === 0 && <Empty text="Belum ada kategori. Tambahkan kategori untuk membuka formulir pengaduan." />}</div></section>
 }
 
-const roleMenus = {
-  MHS: navItems,
-  DSN: [
-    { label: 'Ringkasan', icon: LayoutDashboard },
-    { label: 'Pemantauan Laporan', icon: ClipboardList },
-    { label: 'Lost & Found', icon: PackageSearch },
-    { label: 'Direktori', icon: MapPin },
-  ],
-  PTG: [
-    { label: 'Ringkasan', icon: LayoutDashboard },
-    { label: 'Antrean Pengaduan', icon: ClipboardList },
-    { label: 'Lost & Found', icon: PackageSearch },
-    { label: 'Direktori', icon: MapPin },
-  ],
-  ADM: [
-    { label: 'Ringkasan', icon: LayoutDashboard },
-    { label: 'Manajemen Pengaduan', icon: ClipboardList },
-    { label: 'Lost & Found', icon: PackageSearch },
-    { label: 'Direktori', icon: MapPin },
-    { label: 'Manajemen Pengguna', icon: UserRound },
-  ],
+function UnitForm({ busy, onSubmit }) {
+  return <details className="facility-create"><summary><Plus size={16} /> Tambah unit</summary><form className="data-form compact" onSubmit={(event) => { event.preventDefault(); const fields = Object.fromEntries(new FormData(event.currentTarget)); onSubmit(fields); event.currentTarget.reset() }}><div className="field-row"><Field label="Nama unit" required><input name="nama" required maxLength="160" /></Field><Field label="PIC"><input name="pic_nama" maxLength="160" /></Field></div><div className="field-row"><Field label="Email kontak"><input name="kontak_email" type="email" maxLength="254" /></Field><Field label="Nomor telepon"><input name="kontak_telp" maxLength="40" /></Field></div><button className="primary-btn" disabled={busy}>Simpan unit</button></form></details>
 }
 
-const roleConfig = {
-  DSN: {
-    label: 'Dosen', title: 'Pemantauan layanan kampus', subtitle: 'Pantau perkembangan layanan dan laporan yang relevan dengan unit Anda.',
-    cards: [['Laporan dipantau','12','Laporan dalam pemantauan'],['Menunggu tindak lanjut','04','Perlu perhatian'],['Sedang diproses','06','Dalam penanganan'],['Selesai','02','Telah ditangani']],
-    tasks: ['Lihat perkembangan laporan','Tinjau informasi layanan kampus','Akses direktori unit dan fasilitas'],
-    rows: [['CMP-2026-0142','Lampu koridor Gedung A','Diproses'],['CMP-2026-0138','Kebocoran keran toilet','Selesai'],['CMP-2026-0129','Kursi ruang kelas rusak','Menunggu']],
-  },
-  PTG: {
-    label: 'Petugas', title: 'Pusat penanganan layanan', subtitle: 'Kelola antrean laporan dan perbarui perkembangan penanganan.',
-    cards: [['Antrean masuk','08','Laporan menunggu'],['Sedang ditangani','05','Dalam penanganan'],['Perlu verifikasi','03','Menunggu pemeriksaan'],['Selesai hari ini','04','Laporan dituntaskan']],
-    tasks: ['Periksa antrean pengaduan','Perbarui status penanganan','Kelola informasi barang temuan'],
-    rows: [['CMP-2026-0142','Lampu koridor Gedung A','Diproses'],['CMP-2026-0145','AC ruang kelas tidak dingin','Menunggu'],['CMP-2026-0146','Kerusakan fasilitas toilet','Menunggu']],
-  },
-  ADM: {
-    label: 'Administrator', title: 'Administrasi ITENAS ONE', subtitle: 'Pantau aktivitas platform dan kelola data layanan sesuai kewenangan administrator.',
-    cards: [['Total pengguna','128','Data akun terdaftar'],['Total pengaduan','46','Seluruh laporan demo'],['Menunggu verifikasi','07','Perlu ditinjau'],['Selesai','31','Laporan selesai']],
-    tasks: ['Kelola akun dan role pengguna','Pantau seluruh pengaduan','Tinjau data Lost & Found'],
-    rows: [['CMP-2026-0142','Lampu koridor Gedung A','Diproses'],['CMP-2026-0145','AC ruang kelas tidak dingin','Menunggu'],['CMP-2026-0138','Kebocoran keran toilet','Selesai']],
-  },
+function FacilityForm({ units, onSubmit, busy }) {
+  if (!units.length) return <Notice>Tambahkan unit layanan terlebih dahulu melalui API direktori sebelum membuat fasilitas.</Notice>
+  return <details className="facility-create"><summary><Plus size={16} /> Tambah fasilitas</summary><form className="data-form compact" onSubmit={onSubmit}><div className="field-row"><Field label="Nama" required><input name="nama" required maxLength="180" /></Field><Field label="Jenis" required><input name="jenis" required maxLength="120" /></Field></div><div className="field-row"><Field label="Gedung" required><input name="gedung" required maxLength="120" /></Field><Field label="Lantai"><input name="lantai" maxLength="40" /></Field></div><Field label="Deskripsi lokasi" required><textarea name="deskripsi_lokasi" required maxLength="10000" rows="2" /></Field><div className="field-row"><Field label="Jam operasional"><input name="jam_operasional" maxLength="240" /></Field><Field label="Unit layanan" required><select name="unit_id" required defaultValue=""><option value="" disabled>Pilih unit</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.nama}</option>)}</select></Field></div><button className="primary-btn" disabled={busy}>Simpan fasilitas</button></form></details>
 }
 
-function RoleDashboard({ user, role, setActive }) {
-  const cfg = roleConfig[role]
-  if (!cfg) return <Dashboard tickets={initialTickets} setActive={setActive}/>
-  return <div className="page-content">
-    <div className="welcome-row"><div><div className="eyebrow"><Sparkles size={14}/> WORKSPACE {cfg.label.toUpperCase()}</div><h1>Selamat datang, {user?.nama || cfg.label}!</h1><p>{cfg.subtitle}</p></div></div>
-    <div className="role-banner"><div><span className="hero-tag">ITENAS ONE · {cfg.label.toUpperCase()}</span><h2>{cfg.title}</h2><p>Informasi pada dashboard ini merupakan data demonstrasi untuk pengujian antarmuka.</p></div><div className="role-banner-icon"><ShieldCheck size={62}/></div></div>
-    <div className="stats-grid">{cfg.cards.map((c,i)=><div className="stat-card" key={c[0]}><div className="stat-head"><div className={`stat-icon ${['blue','orange','green','purple'][i]}`}><FileText size={19}/></div><span className="stat-period">Data demo</span></div><div className="stat-value">{c[1]}</div><div className="stat-label">{c[0]}</div><div className="stat-foot"><span className="muted">{c[2]}</span></div></div>)}</div>
-    <div className="content-grid"><section className="panel"><div className="panel-heading"><div><h3>Aktivitas laporan</h3><p>Contoh data untuk pratinjau dashboard.</p></div><button className="text-btn" onClick={()=>setActive(role==='PTG'?'Antrean Pengaduan':role==='ADM'?'Manajemen Pengaduan':'Pemantauan Laporan')}>Buka daftar <ArrowRight size={14}/></button></div>{cfg.rows.map((r,i)=><div className="ticket-row" key={r[0]}><div className="ticket-symbol"><ClipboardList size={18}/></div><div className="ticket-main"><b>{r[1]}</b><small>{r[0]}</small></div><span className={`status-pill ${statusClass(r[2])}`}>{r[2]}</span></div>)}</section>
-    <section className="panel"><div className="panel-heading"><div><h3>Akses cepat</h3><p>Menu sesuai peran {cfg.label.toLowerCase()}.</p></div></div><div className="quick-list">{cfg.tasks.map((t,i)=><button key={t} onClick={()=>setActive(role==='PTG'?(i===0?'Antrean Pengaduan':'Lost & Found'):role==='ADM'?(i===0?'Manajemen Pengguna':i===1?'Manajemen Pengaduan':'Lost & Found'):(i===0?'Pemantauan Laporan':i===1?'Direktori':'Direktori'))}><span className="quick-icon qi-blue">{i===0?<ClipboardList size={18}/>:i===1?<FileText size={18}/>:<MapPin size={18}/>}</span><span><b>{t}</b><small>Buka halaman layanan</small></span><ChevronRight size={17}/></button>)}</div></section></div>
-    <div className="bottom-note"><ShieldCheck size={17}/><span><b>Akses berbasis peran.</b> Data dan tindakan aktual mengikuti kebijakan hak akses ITENAS ONE.</span></div>
-  </div>
-}
-
-function RoleListPage({ role, active }) {
-  const [query,setQuery] = useState('')
-  const title = active
-  const rows = role === 'ADM' && active === 'Manajemen Pengguna'
-    ? [['USR-001','Aulia Rahma','MHS','Aktif'],['USR-002','Dimas Pratama','DSN','Aktif'],['USR-003','Rizky Saputra','PTG','Aktif']]
-    : [['CMP-2026-0142','Lampu koridor Gedung A','Fasilitas','Diproses'],['CMP-2026-0145','AC ruang kelas tidak dingin','Fasilitas','Menunggu'],['CMP-2026-0138','Kebocoran keran toilet','Sanitasi','Selesai']]
-  const filtered = rows.filter(row=>row.join(' ').toLowerCase().includes(query.toLowerCase()))
-  return <div className="page-content"><div className="page-title-row"><div><div className="eyebrow">WORKSPACE {role}</div><h1>{title}</h1><p>Daftar demonstrasi untuk pratinjau antarmuka. Data belum terhubung ke API layanan.</p></div></div><section className="panel table-panel"><div className="table-toolbar"><div className="search-box table-search"><Search size={16}/><input value={query} onChange={e=>setQuery(e.target.value)} placeholder="Cari data..."/></div></div><div className="table-wrap"><table><thead><tr>{role==='ADM'&&active==='Manajemen Pengguna'?<><th>ID Pengguna</th><th>Nama</th><th>Role</th><th>Status</th></>:<><th>Nomor tiket</th><th>Judul laporan</th><th>Kategori</th><th>Status</th></>}</tr></thead><tbody>{filtered.map(row=><tr key={row[0]}>{row.map((cell,i)=><td key={i}>{i===3&&role!=='ADM'?<span className={`status-pill ${statusClass(cell)}`}>{cell}</span>:cell}</td>)}</tr>)}</tbody></table>{filtered.length===0&&<div className="empty-state">Data tidak ditemukan.</div>}</div></section></div>
-}
-
-function Login({ onLogin, loading, error }) {
-  const [nim,setNim]=useState('')
-  const [password,setPassword]=useState('')
-  const [show,setShow]=useState(false)
-  return <div className="login-screen"><div className="login-left"><div className="login-brand"><Brand/></div><div className="login-promo"><div className="eyebrow light"><Sparkles size={14}/> ONE CAMPUS, CONNECTED SERVICES</div><h1>Layanan kampus<br/>dalam <em>satu tempat.</em></h1><p>ITENAS ONE menghubungkanmu dengan layanan nonakademik kampus secara lebih mudah, cepat, dan terarah.</p><div className="login-feature"><span><Check size={15}/></span> Pengaduan fasilitas terintegrasi</div><div className="login-feature"><span><Check size={15}/></span> Informasi barang hilang dan temuan</div><div className="login-feature"><span><Check size={15}/></span> Direktori layanan kampus</div></div><div className="login-left-foot">© 2026 Institut Teknologi Nasional Bandung</div></div><div className="login-right"><div className="login-form-wrap"><div className="login-mobile-brand"><Brand/></div><div className="login-heading"><span>SELAMAT DATANG</span><h2>Masuk ke ITENAS ONE</h2><p>Gunakan akun yang telah terdaftar untuk melanjutkan.</p></div><form onSubmit={e=>{e.preventDefault();onLogin(nim,password)}}><label>NIM / NIP<input value={nim} onChange={e=>setNim(e.target.value)} placeholder="Masukkan NIM atau NIP" autoComplete="username"/></label><label>Kata sandi<div className="password-field"><input type={show?'text':'password'} value={password} onChange={e=>setPassword(e.target.value)} placeholder="Masukkan kata sandi" autoComplete="current-password"/><button type="button" onClick={()=>setShow(!show)}>{show?<EyeOff size={17}/>:<Eye size={17}/>}</button></div></label><div className="login-options"><label className="remember"><input type="checkbox"/> Ingat saya</label><button type="button" className="text-btn">Lupa kata sandi?</button></div>{error&&<div className="error-message">{error}</div>}<button className="primary-btn login-submit" disabled={loading||!nim||!password}>{loading?'Memproses...':'Masuk'} <ArrowRight size={16}/></button></form><div className="login-divider"><span>AKSES LAYANAN</span></div><div className="login-help"><ShieldCheck size={16}/> Akun dan informasi pengguna dilindungi sesuai hak akses.</div><p className="login-foot">Belum memiliki akun? <button onClick={()=>alert('Pendaftaran akun akan mengikuti kebijakan dan alur registrasi ITENAS ONE.')}>Hubungi administrator</button></p></div></div></div>
-}
-
-export default function App() {
-  const [active,setActive]=useState('Ringkasan')
-  const [mobileOpen,setMobileOpen]=useState(false)
-  const [tickets,setTickets]=useState(initialTickets)
-  const [loggedIn,setLoggedIn]=useState(false)
-  const [loading,setLoading]=useState(false)
-  const [loginError,setLoginError]=useState('')
-  const [user,setUser]=useState({nama:'Pengguna',role:'MHS',roleLabel:'Mahasiswa'})
-  const role = String(user?.role || 'MHS').toUpperCase()
-  const menuItems = roleMenus[role] || roleMenus.MHS
-  const [toast,setToast]=useState('')
-  const page=active==='Buat Pengaduan'?'Buat Pengaduan':active
-  const showToast=(msg)=>{setToast(msg);setTimeout(()=>setToast(''),3200)}
-  const handleLogin=async(nim,password)=>{
-    setLoading(true);setLoginError('')
-    try{
-      const data=await loginUser(nim,password)
-      const u = data?.user || data?.data?.user || data?.profile || data
-      const rawRole = String(u?.role || u?.role_code || u?.kode_role || 'MHS').toUpperCase()
-      const labels = {MHS:'Mahasiswa',DSN:'Dosen',PTG:'Petugas',ADM:'Administrator'}
-      setUser({nama:u?.nama||u?.name||u?.full_name||'Pengguna ITENAS',role:rawRole,roleLabel:labels[rawRole]||rawRole})
-      setLoggedIn(true)
-    }catch(err){
-      setLoginError(err?.response?.data?.message||'Login gagal. Periksa NIM/NIP dan kata sandi, atau pastikan API Gateway berjalan.')
-    }finally{setLoading(false)}
+function FacilityCard({ facility }) {
+  const [detail, setDetail] = useState(null)
+  const [error, setError] = useState('')
+  const showDetails = async () => {
+    if (detail) { setDetail(null); return }
+    try { const { data } = await api.get(`/directory/facilities/${facility.id}`); setDetail(data); setError('') }
+    catch (requestError) { setError(getErrorMessage(requestError)) }
   }
-  const handleLogout=()=>{sessionStorage.removeItem('itenas_access_token');sessionStorage.removeItem('itenas_refresh_token');setLoggedIn(false);setActive('Ringkasan')}
-  const submitComplaint=(form)=>{
-    const next={id:`CMP-2026-${String(143+tickets.length).padStart(4,'0')}`,title:form.title,category:form.category,date:'29 Nov 2026',status:'Menunggu',place:form.location}
-    setTickets([next,...tickets]);setActive('Pengaduan');showToast('Laporan ditambahkan ke tampilan demo. API pengaduan belum dihubungkan.')
-  }
-  if(!loggedIn) return <Login onLogin={handleLogin} loading={loading} error={loginError}/>
-  return <div className="app-shell"><Sidebar active={active} setActive={setActive} open={mobileOpen} close={()=>setMobileOpen(false)} items={menuItems}/><main className="main-area"><Header onMenu={()=>setMobileOpen(true)} page={page} user={user} onLogout={handleLogout}/>{active==='Ringkasan'&&<RoleDashboard user={user} role={role} setActive={setActive}/ >}{active==='Pengaduan'&&<Complaints tickets={tickets} setTickets={setTickets} setActive={setActive}/ >}{active==='Buat Pengaduan'&&<CreateComplaint onBack={()=>setActive('Pengaduan')} onSubmit={submitComplaint}/ >}{active==='Lost & Found'&&<LostFound/>}{active==='Direktori'&&<Directory/>}{menuItems.some(item=>item.label===active)&&!['Ringkasan','Pengaduan','Lost & Found','Direktori'].includes(active)&&<RoleListPage role={role} active={active}/ >}{!['Ringkasan','Pengaduan','Buat Pengaduan','Lost & Found','Direktori',...menuItems.map(item=>item.label)].includes(active)&&<div className="page-content"><div className="empty-page"><div className="empty-icon"><Sparkles size={25}/></div><h2>{active}</h2><p>Halaman ini akan dikembangkan pada tahap berikutnya.</p><button className="secondary-btn" onClick={()=>setActive('Ringkasan')}>Kembali ke ringkasan</button></div></div>}</main>{toast&&<div className="toast"><CheckCircle2 size={17}/>{toast}</div>}</div>
+  return <article className="facility-card"><div className="facility-icon"><Building2 size={20} /></div><div className="facility-info"><span>{facility.jenis}</span><h3>{facility.nama}</h3><p>{facility.gedung}{facility.lantai ? ` · Lantai ${facility.lantai}` : ''}</p><small>{facility.unit_nama}</small><button className="text-button" onClick={showDetails}>{detail ? 'Tutup detail' : 'Detail & panduan'}</button>{error && <small className="inline-error">{error}</small>}{detail && <div className="facility-detail"><p>{detail.deskripsi_lokasi}</p>{detail.jam_operasional && <small>Jam: {detail.jam_operasional}</small>}{detail.guides?.map((guide) => <details key={guide.id}><summary>{guide.judul}</summary><p>{guide.langkah}</p></details>)}</div>}</div></article>
 }
+
+function UserTable({ users, busy, update }) {
+  if (!users.length) return <Empty text="Tidak ada akun pengguna." />
+  return <div className="responsive-table"><table><thead><tr><th>NIM/NIP</th><th>Nama</th><th>Email</th><th>Peran</th><th>Status</th><th>Aksi</th></tr></thead><tbody>{users.map((account) => <tr key={account.id}><td>{account.nim_nip}</td><td>{account.nama}</td><td>{account.email}</td><td><select aria-label={`Peran ${account.nama}`} defaultValue={account.role} onChange={(event) => update(account.id, { role: event.target.value })}>{['MHS', 'DSN', 'PTG', 'ADM'].map((role) => <option key={role}>{role}</option>)}</select></td><td><Status value={account.status} /></td><td><button className="secondary-btn" disabled={busy} onClick={() => update(account.id, { status: account.status === 'ACTIVE' ? 'INACTIVE' : 'ACTIVE' })}>{account.status === 'ACTIVE' ? 'Nonaktifkan' : 'Aktifkan'}</button></td></tr>)}</tbody></table></div>
+}
+
+export default App

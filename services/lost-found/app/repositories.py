@@ -47,7 +47,7 @@ class ItemRepository:
                 """INSERT INTO lost_found_schema.item_counters(date_key,last_seq) VALUES(%s,1)
                    ON CONFLICT(date_key) DO UPDATE SET last_seq=lost_found_schema.item_counters.last_seq+1
                    RETURNING last_seq""", (today,),
-            ).fetchone()[0]
+            ).fetchone()["last_seq"]
             if counter > 9999:
                 raise HTTPException(409, "Daily item number capacity has been reached")
             item_no = f"BRG-{today.strftime('%y%m%d')}-{counter:04d}"
@@ -237,7 +237,7 @@ class ItemRepository:
             row=conn.execute("SELECT status FROM lost_found_schema.items WHERE id=%s FOR UPDATE",(item_id,)).fetchone()
             if not row:
                 raise HTTPException(404,"Item was not found")
-            if row[0] != "Diserahkan":
+            if row["status"] != "Diserahkan":
                 raise HTTPException(409,"Only a handed-over item can be closed")
             updated=conn.execute("UPDATE lost_found_schema.items SET status='Ditutup' WHERE id=%s RETURNING id,item_no,status",(item_id,)).fetchone()
             conn.execute("INSERT INTO lost_found_schema.item_history(item_id,status_lama,status_baru,actor_id,catatan) VALUES(%s,'Diserahkan','Ditutup',%s,%s)",(item_id,actor_id,note))

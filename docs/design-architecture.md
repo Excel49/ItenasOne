@@ -1,23 +1,23 @@
-# Desain Arsitektur ITENAS ONE
+﻿# Desain Arsitektur ITENAS ONE
 
-Status dokumen: **In Progress — rancangan prototipe terdokumentasi; verifikasi runtime dan sign-off M2 belum tersedia.**
+Status dokumen: **In Progress — source, local Compose runtime, readiness, and representative API flows verified 11 December 2026; browser and full endpoint coverage remain.**
 
 ## Acuan dan keputusan
 
-Rancangan mengikuti proposal B1, khususnya Bab II–III (ruang lingkup, FR/NFR, alur, ERD, arsitektur, sequence/state, API, RBAC, sitemap) dan Bab V (WBS serta M2). Empat layanan bisnis adalah Auth & User, Complaint & Ticket, Lost & Found, dan Directory & Notification; API Gateway merupakan komponen kelima. Dashboard admin/petugas adalah bagian frontend, bukan service.
+Rancangan mengikuti proposal B1, khususnya Bab IIâ€“III (ruang lingkup, FR/NFR, alur, ERD, arsitektur, sequence/state, API, RBAC, sitemap) dan Bab V (WBS serta M2). Empat layanan bisnis adalah Auth & User, Complaint & Ticket, Lost & Found, dan Directory & Notification; API Gateway merupakan komponen kelima. Dashboard admin/petugas adalah bagian frontend, bukan service.
 
 Proposal menyebut Node.js **Express atau NestJS** sebagai alternatif Gateway. Blueprint/container serta tabel tanggung jawab yang lebih rinci menggunakan Express. Keputusan implementasi yang sudah tercatat di `requirements-analysis.md` memilih **NestJS** agar konsisten dengan Auth & User Service NestJS dan pola validasi/guard. Ini adalah pemilihan salah satu alternatif proposal; perbedaan terhadap blueprint rinci Express dinyatakan di sini secara eksplisit.
 
 | Komponen | Teknologi rancangan/implementasi | Kepemilikan data |
 | --- | --- | --- |
-| Web frontend | React JS (JavaScript), belum tersedia di `apps/web/` | Tidak ada akses DB |
+| Web frontend | React 18 + Vite + JavaScript, `apps/web/`; Docker image Nginx | Tidak ada akses DB |
 | API Gateway | Node.js + NestJS, `services/api-gateway`, port internal 3000 | Tidak ada schema |
 | Auth & User | Node.js + NestJS, port internal 3001 | `auth_schema` melalui `auth_app` |
 | Complaint & Ticket | Python + FastAPI, port internal 8001 | `complaint_schema` melalui `complaint_app` |
 | Lost & Found | Python + FastAPI, port internal 8002 | `lost_found_schema` melalui `lost_found_app` |
 | Directory & Notification | Node.js + Express, port internal 3002 | `directory_notification_schema` melalui `directory_app` |
 | Database | PostgreSQL 17, satu database dan empat schema | Per-service migrator/runtime role |
-| Edge/deployment | Docker Compose tersedia; Nginx, frontend container, file volume terpisah, backup job belum ada di Compose saat ini | — |
+| Edge/deployment | Docker Compose menyediakan web image Nginx dan volume upload terpisah; backup job belum ada | — |
 
 ## Context dan container saat ini
 
@@ -27,7 +27,7 @@ flowchart LR
   USER[MHS / DSN]
   OPS[PTG / ADM]
   BROWSER[Browser]
-  WEB[React SPA\nBelum tersedia]
+  WEB[React SPA\nNginx :5173]
   GW[API Gateway\nNestJS :3000]
   AUTH[Auth & User\nNestJS :3001]
   COMP[Complaint & Ticket\nFastAPI :8001]
@@ -38,15 +38,13 @@ flowchart LR
   C[(complaint_schema)]
   L[(lost_found_schema)]
   D[(directory_notification_schema)]
-  NGINX[Nginx TLS/static\nproposal; belum di Compose]
 
   PUB --> BROWSER
   USER --> BROWSER
   OPS --> BROWSER
-  BROWSER -. UI belum diimplementasi .-> WEB
-  WEB -. HTTPS melalui edge pada deployment .-> NGINX
+  BROWSER -->|web :5173| WEB
+  WEB -->|API URL di browser| GW
   BROWSER -->|lokal saat ini: 127.0.0.1:3000/api/v1| GW
-  NGINX -. deployment target .-> GW
   GW -->|REST + X-Internal-Key; JWT diverifikasi di Gateway| AUTH
   GW --> COMP
   GW --> LF
@@ -59,18 +57,18 @@ flowchart LR
   C --- DB
   L --- DB
   D --- DB
-  COMP -. notifikasi dan validasi unit: target proposal; belum terintegrasi .-> DIR
-  LF -. notifikasi: target proposal; belum terintegrasi .-> DIR
+  COMP -. REST: validasi unit, petugas, notifikasi .-> DIR
+  LF -. REST: notifikasi .-> DIR
 ```
 
-Compose saat ini mempublikasikan Gateway pada loopback `127.0.0.1:${GATEWAY_PORT:-3000}` dan PostgreSQL pada loopback `127.0.0.1:${POSTGRES_PORT:-5433}` untuk pengembangan/HeidiSQL. Service backend tidak memiliki port host. Produksi proposal menempatkan Nginx sebagai satu-satunya ingress publik; kondisi tersebut belum menjadi konfigurasi Compose aktual.
+Compose mempublikasikan web pada loopback `127.0.0.1:${WEB_PORT:-5173}`, Gateway pada `127.0.0.1:${GATEWAY_PORT:-3000}`, dan PostgreSQL pada `127.0.0.1:${POSTGRES_PORT:-5433}`. Working tree saat ini juga memuat port Auth `127.0.0.1:3001` untuk pengembangan langsung; hapus pemetaan itu sebelum deployment. Backend business service lainnya tidak dipublikasikan. Pada 11 Desember 2026 keenam image aplikasi berhasil dibangun dan tujuh container berstatus healthy.
 
 ## Batas komunikasi dan keamanan
 
-- Browser hanya ditujukan ke Gateway untuk API; service melakukan verifikasi `X-Internal-Key` pada request yang diteruskan. Gateway memvalidasi JWT access token HS256 dan meneruskan identitas terverifikasi sebagai header internal.
+- Browser menggunakan Gateway untuk API; service memverifikasi `X-Internal-Key`. Gateway memvalidasi JWT access HS256, memeriksa sesi aktif ke Auth Service, lalu meneruskan identitas terverifikasi sebagai header internal.
 - Setiap business service memakai runtime database role sendiri dan schema sendiri. ID `user`, `unit`, dan referensi objek lintas service adalah logical reference; tidak ada foreign key lintas schema.
 - History status bersifat append-only pada izin database. Proyeksi tracking publik dirancang hanya mengembalikan status/waktu, tanpa identitas pelapor.
-- Proposal menetapkan bcrypt cost 12, JWT access 30 menit dan refresh 7 hari, JPG/PNG maksimal 5 MB, UUID filename, dan rate limit endpoint publik 30 request/menit/IP. Kontrak implementasi/operasional semuanya belum diverifikasi runtime dalam audit ini.
+- Auth memakai bcrypt cost 12, access 30 menit, refresh 7 hari, rotasi refresh, dan pencabutan sesi di database. Tabel `auth_schema.sessions` tersedia dan flow revocation diuji melalui Gateway. Upload JPG/PNG dibatasi 5 MB dan endpoint publik 30 request/menit/IP; upload gambar valid masih perlu tes runtime.
 - Proposal menyebut email sebagai layanan opsional; notifikasi versi awal adalah notifikasi dalam aplikasi. Email tidak masuk batas implementasi ini.
 
 ## Alur domain dan state
@@ -89,7 +87,7 @@ stateDiagram-v2
   Diproses --> Selesai: tindak lanjut selesai
 ```
 
-Setiap transisi menyimpan history append-only dan menurut proposal menghasilkan notifikasi dalam aplikasi. Source saat ini baru menyediakan kategori, pembuatan pengaduan MHS, daftar milik MHS, dan pelacakan status publik; operasi review, transisi, assignment, attachment, history/detail, statistics/export belum diimplementasikan.
+Setiap transisi menyimpan history append-only dan menghasilkan notifikasi dalam aplikasi secara best-effort. Source menyediakan pengelolaan kategori, pembuatan dan tracking pengaduan, detail/history, tambahan data, status/assignment, upload, serta statistics/export.
 
 ### Barang hilang/temuan
 
@@ -104,17 +102,17 @@ stateDiagram-v2
   Diserahkan --> Ditutup
 ```
 
-Pencocokan berbasis aturan tercantum eksplisit di proposal; ini berbeda dari AI. Listing, detail, dan tracking publik tersedia di source; membuat laporan, mengelola pencocokan, klaim, verifikasi, serah-terima, dan history belum tersedia. Kebijakan autentikasi/anonimitas pelaporan perlu dikonfirmasi sebelum alur tulis dibuka.
+Pencocokan berbasis aturan kategori/lokasi/tanggal/kata kunci tercantum di proposal; tidak menggunakan AI. Source menyediakan listing, detail, tracking, laporan MHS, history privat, upload, klaim, verifikasi ADM, serah-terima, close, dan statistik. Pelaporan anonim tidak dibuka karena schema mensyaratkan pemilik; kebijakan DSN/PTG tetap perlu konfirmasi.
 
 ## Ketergantungan rancangan
 
 | Hubungan | Bentuk | Kondisi |
 | --- | --- | --- |
-| React → Gateway | REST/JSON | Belum ada frontend |
-| Gateway → empat service | REST/JSON pada nama DNS Compose | Route proxy tersedia dalam source; runtime belum dapat diperiksa |
-| Complaint → Directory/Notification | REST internal: validasi unit dan notifikasi | Belum dibuat |
-| Lost & Found → Directory/Notification | REST internal: notifikasi status | Belum dibuat |
-| Service → PostgreSQL | akun runtime, satu schema/service | Migration dan role tersedia; saat audit Docker Engine menolak akses verifikasi container |
+| React → Gateway | REST/JSON | Implemented in source; web production build lulus |
+| Gateway → empat service | REST/JSON pada nama DNS Compose | Gateway readiness serta route read/write representative lulus |
+| Complaint → Directory/Notification/Auth | REST internal: validasi unit/petugas dan notifikasi | Assignment PTG dan operasi ticket diuji; tidak setiap edge case |
+| Lost & Found → Directory/Notification | REST internal: notifikasi | Matching, claim, handover dan notification service diuji secara representatif |
+| Service → PostgreSQL | akun runtime, satu schema/service | Keempat role terhubung ke schema miliknya dan ditolak pada query lintas-schema |
 
 ## Artefak rancangan terkait
 

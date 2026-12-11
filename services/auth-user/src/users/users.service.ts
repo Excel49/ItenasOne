@@ -26,12 +26,14 @@ export class UsersService {
       [id, role],
     );
     if (!result.rowCount) throw new NotFoundException('User or role was not found');
+    await this.database.query('UPDATE auth_schema.sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1', [id]);
     return this.auth.publicUser(await this.auth.findById(id));
   }
 
   async changeStatus(id: string, status: 'ACTIVE' | 'INACTIVE') {
     const result = await this.database.query('UPDATE auth_schema.users SET status = $2 WHERE id = $1 RETURNING id', [id, status]);
     if (!result.rowCount) throw new NotFoundException('User was not found');
+    await this.database.query('UPDATE auth_schema.sessions SET revoked_at=COALESCE(revoked_at,now()) WHERE user_id=$1', [id]);
     return this.auth.publicUser(await this.auth.findById(id));
   }
 }
