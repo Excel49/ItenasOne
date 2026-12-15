@@ -31,10 +31,31 @@ def validate_unit(unit_id: UUID) -> None:
     _request(f"{settings.DIRECTORY_NOTIFICATION_SERVICE_URL.rstrip('/')}/internal/units/{unit_id}")
 
 
+def assignment_names(unit_id: UUID | None, officer_id: UUID | None) -> tuple[str | None, str | None]:
+    unit_name = officer_name = None
+    if unit_id:
+        try:
+            unit_name = _request(f"{settings.DIRECTORY_NOTIFICATION_SERVICE_URL.rstrip('/')}/internal/units/{unit_id}").get("nama")
+        except HTTPException:
+            logger.warning("Could not resolve directory unit name %s", unit_id)
+    if officer_id:
+        try:
+            officer = _request(f"{settings.AUTH_SERVICE_URL.rstrip('/')}/auth/internal/users/{officer_id}")
+            officer_name = officer.get("nama")
+        except HTTPException:
+            logger.warning("Could not resolve assigned officer name %s", officer_id)
+    return unit_name, officer_name
+
+
 def validate_officer(officer_id: UUID, unit_id: UUID) -> None:
     user = _request(f"{settings.AUTH_SERVICE_URL.rstrip('/')}/auth/internal/users/{officer_id}")
     if user.get("status") != "ACTIVE" or user.get("role") != "PTG" or user.get("unit_id") != str(unit_id):
         raise HTTPException(400, "Assigned officer must be an active PTG member of the selected unit")
+
+
+def list_assignable_officers(unit_id: UUID) -> list[dict]:
+    result = _request(f"{settings.AUTH_SERVICE_URL.rstrip('/')}/auth/internal/users/unit/{unit_id}/officers")
+    return result.get("items", [])
 
 
 def create_notification(recipient_id: UUID, title: str, message: str, ticket_id: UUID) -> None:

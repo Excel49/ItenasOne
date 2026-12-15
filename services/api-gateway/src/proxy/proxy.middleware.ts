@@ -15,7 +15,7 @@ const services = [
 
 const publicRules: Array<{ method: string; pattern: RegExp }> = [
   { method: 'POST', pattern: /^\/auth\/(register|login|refresh)$/ },
-  { method: 'GET', pattern: /^\/directory\/(units|facilities)(?:\/[0-9a-f-]{36}(?:\/guides)?)?$/i },
+  { method: 'GET', pattern: /^\/directory\/(units|facilities|buildings|faculties|programs|laboratories)(?:\/[0-9a-f-]{36}(?:\/guides)?)?$/i },
   { method: 'GET', pattern: /^\/complaints\/(categories|track\/[A-Za-z0-9_-]{16,128})$/ },
   { method: 'GET', pattern: /^\/lost-found\/items(?:\/(?:track\/[A-Za-z0-9_-]{16,128}|[0-9a-f-]{36})(?:\/guides)?)?$/i },
 ];
@@ -64,7 +64,7 @@ function checkRateLimit(req: Request): boolean {
 
 function requiredRole(path: string, method: string): UserRole[] | null {
   if (path.startsWith('/auth/admin/users')) return ['ADM'];
-  if (['/directory/units', '/directory/facilities'].some((base) => path === base || path.startsWith(`${base}/`))
+  if (/^\/directory\/(units|facilities|buildings|faculties|programs|laboratories)(?:\/|$)/.test(path)
       && ['POST', 'PATCH', 'DELETE'].includes(method)) return ['ADM'];
   if (path === '/complaints/categories' && ['POST', 'PATCH', 'DELETE'].includes(method)) return ['ADM'];
   if (/^\/lost-found\/items\/[0-9a-f-]{36}\/claims$/i.test(path) && method === 'GET') return ['MHS', 'ADM'];
@@ -75,9 +75,13 @@ function requiredRole(path: string, method: string): UserRole[] | null {
   if (/^\/complaints\/[0-9a-f-]{36}\/attachments$/i.test(path) && method === 'POST') return ['MHS'];
   if (/^\/complaints\/[0-9a-f-]{36}\/status$/i.test(path) && method === 'PATCH') return ['ADM', 'PTG'];
   if (/^\/complaints\/[0-9a-f-]{36}\/assignment$/i.test(path) && method === 'PATCH') return ['ADM'];
+  if (/^\/complaints\/[0-9a-f-]{36}\/assignable-officers$/i.test(path) && method === 'GET') return ['ADM'];
   if (path === '/lost-found/items' && method === 'POST' || path === '/lost-found/claims/mine' && method === 'GET'
       || /^\/lost-found\/items\/[0-9a-f-]{36}\/claims$/i.test(path) && method === 'POST') return ['MHS'];
-  if (/^\/lost-found\/claims\/[0-9a-f-]{36}\/(history|evidence)$/i.test(path) && method === 'GET') return ['MHS', 'ADM'];
+  if (path === '/lost-found/tasks' && method === 'GET' || /^\/lost-found\/items\/[0-9a-f-]{36}\/custody\/confirm$/i.test(path) && method === 'POST'
+      || path === '/lost-found/claims/validate-ticket' && method === 'POST' || path === '/lost-found/claims/confirm-handover' && method === 'POST') return ['PTG'];
+  if (/^\/lost-found\/claims\/[0-9a-f-]{36}\/(history|evidence|messages)$/i.test(path) && ['GET','POST'].includes(method)) return ['MHS', 'ADM'];
+  if (/^\/lost-found\/items\/[0-9a-f-]{36}\/claims$/i.test(path) && method === 'GET') return ['MHS', 'ADM'];
   if (path.startsWith('/lost-found/claims') || path === '/lost-found/statistics' || /^\/lost-found\/items\/[0-9a-f-]{36}\/status$/i.test(path)) return ['ADM'];
   if (path.startsWith('/notifications')) return ['MHS', 'PTG', 'ADM'];
   return null;

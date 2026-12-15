@@ -434,6 +434,71 @@ export const openApiDocument = {
         }
       }
     },
+    "/auth/admin/users/{id}/unit": {
+      "patch": {
+        "tags": [
+          "Users"
+        ],
+        "summary": "Set or clear a user's directory unit association",
+        "description": "Validates a non-null directory unit through the internal Directory API. This is not a role change.",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "unit_id"
+                ],
+                "properties": {
+                  "unit_id": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "format": "uuid"
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Unit association updated and prior sessions revoked"
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "503": {
+            "description": "Directory unit validation service is unavailable"
+          }
+        }
+      }
+    },
     "/complaints/categories": {
       "get": {
         "tags": [
@@ -688,7 +753,6 @@ export const openApiDocument = {
           "PTG"
         ],
         "x-pending-decisions": [
-          "PTG unit/assignment scope",
           "DSN access"
         ],
         "security": [
@@ -698,7 +762,17 @@ export const openApiDocument = {
         ],
         "responses": {
           "200": {
-            "description": "Filtered management queue"
+            "description": "ADM queue or PTG tickets limited to the authenticated user's unit",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TicketSummary"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -729,7 +803,17 @@ export const openApiDocument = {
         ],
         "responses": {
           "200": {
-            "description": "Own ticket summaries"
+            "description": "Own ticket summaries",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TicketSummary"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -796,8 +880,7 @@ export const openApiDocument = {
           "ADM"
         ],
         "x-pending-decisions": [
-          "DSN access",
-          "PTG assignment scope"
+          "DSN access"
         ],
         "security": [
           {
@@ -811,7 +894,14 @@ export const openApiDocument = {
         ],
         "responses": {
           "200": {
-            "description": "Authorized ticket detail"
+            "description": "Authorized ticket detail; management roles also receive resolved unit/officer names where available",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TicketDetail"
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -838,8 +928,7 @@ export const openApiDocument = {
           "ADM"
         ],
         "x-pending-decisions": [
-          "DSN access",
-          "PTG assignment scope"
+          "DSN access"
         ],
         "security": [
           {
@@ -853,7 +942,17 @@ export const openApiDocument = {
         ],
         "responses": {
           "200": {
-            "description": "Authorized status history"
+            "description": "Authorized status history; assignment notes contain display names and omit internal actor identifiers",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/TicketHistoryEvent"
+                  }
+                }
+              }
+            }
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
@@ -1014,7 +1113,7 @@ export const openApiDocument = {
         "tags": [
           "Complaints"
         ],
-        "summary": "Assign a unit and optional officer",
+        "summary": "Assign an active PTG officer within the ticket target unit",
         "x-implementation-status": "implemented-in-source",
         "x-allowed-roles": [
           "ADM"
@@ -1036,19 +1135,19 @@ export const openApiDocument = {
               "schema": {
                 "type": "object",
                 "required": [
-                  "assigned_unit_id"
+                  "assigned_unit_id",
+                  "assigned_officer_id"
                 ],
                 "properties": {
                   "assigned_unit_id": {
                     "type": "string",
-                    "format": "uuid"
+                    "format": "uuid",
+                    "description": "Must equal the ticket target unit"
                   },
                   "assigned_officer_id": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "format": "uuid"
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Must identify an active PTG associated with assigned_unit_id"
                   }
                 }
               }
@@ -1070,6 +1169,58 @@ export const openApiDocument = {
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/complaints/{ticket_id}/assignable-officers": {
+      "get": {
+        "tags": [
+          "Complaints"
+        ],
+        "summary": "List active PTG accounts associated with the ticket target unit",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidTicketId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Candidate PTG accounts (empty when the ticket has no target unit)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AssignableOfficer"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         }
       }
@@ -1304,13 +1455,17 @@ export const openApiDocument = {
         ],
         "summary": "Report a lost or found item",
         "x-implementation-status": "implemented-in-source",
-        "x-allowed-roles": [],
-        "x-pending-decisions": [
-          "anonymous versus authenticated reporting",
-          "DSN access",
-          "public item privacy"
+        "x-allowed-roles": [
+          "MHS"
         ],
-        "security": [],
+        "x-pending-decisions": [
+          "DSN access"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
@@ -1333,6 +1488,100 @@ export const openApiDocument = {
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/lost-found/tasks": {
+      "get": {
+        "tags": [
+          "Lost and Found"
+        ],
+        "summary": "List PTG custody and assigned pickup tasks",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "PTG"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Receipt queue and pickup tasks assigned to the authenticated PTG"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/lost-found/items/{item_id}/custody/confirm": {
+      "post": {
+        "tags": [
+          "Lost and Found"
+        ],
+        "summary": "Confirm official receipt and storage location for a found item",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "PTG"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidItemId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "storage_location"
+                ],
+                "properties": {
+                  "storage_location": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 240
+                  },
+                  "catatan": {
+                    "type": [
+                      "string",
+                      "null"
+                    ],
+                    "maxLength": 10000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "PTG receipt recorded and item set to Dititipkan"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
           }
         }
       }
@@ -1409,11 +1658,7 @@ export const openApiDocument = {
           "PTG",
           "ADM"
         ],
-        "x-pending-decisions": [
-          "DSN access",
-          "PTG assignment scope",
-          "owner policy"
-        ],
+        "description": "PTG may access photos only for an active custody task or pickup ticket assigned to the PTG.",
         "security": [
           {
             "bearerAuth": []
@@ -1484,10 +1729,8 @@ export const openApiDocument = {
         "summary": "List claims associated with an item within management scope",
         "x-implementation-status": "implemented-in-source",
         "x-allowed-roles": [
+          "MHS",
           "ADM"
-        ],
-        "x-pending-decisions": [
-          "PTG verification scope"
         ],
         "security": [
           {
@@ -1520,13 +1763,10 @@ export const openApiDocument = {
         ],
         "summary": "Submit an ownership claim",
         "x-implementation-status": "implemented-in-source",
-        "x-allowed-roles": [],
-        "x-pending-decisions": [
-          "claim authentication",
-          "DSN access",
-          "evidence privacy",
-          "item eligibility"
+        "x-allowed-roles": [
+          "MHS"
         ],
+        "description": "Only TEMUAN items in Dititipkan state may be claimed. A reporter may not claim their own item; only one active claim is accepted per item.",
         "security": [
           {
             "bearerAuth": []
@@ -1597,11 +1837,7 @@ export const openApiDocument = {
           "ADM",
           "PTG"
         ],
-        "x-pending-decisions": [
-          "DSN access",
-          "PTG assignment scope",
-          "owner policy"
-        ],
+        "description": "PTG may access history only for an active custody task or pickup ticket assigned to the PTG.",
         "security": [
           {
             "bearerAuth": []
@@ -1624,85 +1860,6 @@ export const openApiDocument = {
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
-          }
-        }
-      }
-    },
-    "/lost-found/items/{item_id}/status": {
-      "patch": {
-        "tags": [
-          "Lost and Found"
-        ],
-        "summary": "Apply an allowed item state transition",
-        "x-implementation-status": "implemented-in-source",
-        "x-allowed-roles": [
-          "ADM",
-          "PTG"
-        ],
-        "x-pending-decisions": [
-          "PTG transition scope"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/UuidItemId"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "required": [
-                  "status"
-                ],
-                "properties": {
-                  "status": {
-                    "type": "string",
-                    "enum": [
-                      "Dilaporkan",
-                      "Dicocokkan",
-                      "Klaim Diajukan",
-                      "Klaim Diverifikasi",
-                      "Diserahkan",
-                      "Ditutup"
-                    ]
-                  },
-                  "catatan": {
-                    "type": [
-                      "string",
-                      "null"
-                    ],
-                    "maxLength": 10000
-                  }
-                }
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "Item status updated and history appended"
-          },
-          "400": {
-            "$ref": "#/components/responses/BadRequest"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "409": {
-            "$ref": "#/components/responses/Conflict"
           }
         }
       }
@@ -1748,9 +1905,6 @@ export const openApiDocument = {
         "x-allowed-roles": [
           "ADM"
         ],
-        "x-pending-decisions": [
-          "PTG verification scope"
-        ],
         "security": [
           {
             "bearerAuth": []
@@ -1769,6 +1923,209 @@ export const openApiDocument = {
         }
       }
     },
+    "/lost-found/claims/{claim_id}/messages": {
+      "get": {
+        "tags": [
+          "Lost and Found"
+        ],
+        "summary": "Read claim conversation",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "MHS",
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidClaimId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Claimant and ADM messages in time order"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Lost and Found"
+        ],
+        "summary": "Send a message in a claim conversation",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "MHS",
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidClaimId"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "message"
+                ],
+                "properties": {
+                  "message": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 10000
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "Message recorded and opposite party notified"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      }
+    },
+    "/lost-found/claims/validate-ticket": {
+      "post": {
+        "tags": [
+          "Lost and Found"
+        ],
+        "summary": "Validate a pickup ticket for its assigned PTG",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "PTG"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ticket_code"
+                ],
+                "properties": {
+                  "ticket_code": {
+                    "type": "string",
+                    "minLength": 1,
+                    "maxLength": 96
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ticket and owner identity for manual identity matching"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/lost-found/claims/confirm-handover": {
+      "post": {
+        "tags": [
+          "Lost and Found"
+        ],
+        "summary": "Confirm handover after assigned PTG validates owner identity",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "PTG"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "required": [
+                  "ticket_code",
+                  "identity_verified"
+                ],
+                "properties": {
+                  "ticket_code": {
+                    "type": "string"
+                  },
+                  "identity_verified": {
+                    "type": "boolean",
+                    "const": true
+                  }
+                }
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Ticket consumed; item and claim set to Diambil with PTG/time audit"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
     "/lost-found/claims/{claim_id}/decision": {
       "patch": {
         "tags": [
@@ -1778,9 +2135,6 @@ export const openApiDocument = {
         "x-implementation-status": "implemented-in-source",
         "x-allowed-roles": [
           "ADM"
-        ],
-        "x-pending-decisions": [
-          "PTG verification scope"
         ],
         "security": [
           {
@@ -1805,6 +2159,7 @@ export const openApiDocument = {
                   "decision": {
                     "type": "string",
                     "enum": [
+                      "NEED_INFO",
                       "VERIFIED",
                       "REJECTED"
                     ]
@@ -1815,6 +2170,16 @@ export const openApiDocument = {
                       "null"
                     ],
                     "maxLength": 10000
+                  },
+                  "pickup_location": {
+                    "type": "string",
+                    "maxLength": 240,
+                    "description": "Required for VERIFIED"
+                  },
+                  "pickup_officer_id": {
+                    "type": "string",
+                    "format": "uuid",
+                    "description": "Required active PTG for VERIFIED"
                   }
                 }
               }
@@ -1852,13 +2217,9 @@ export const openApiDocument = {
         "x-implementation-status": "implemented-in-source",
         "x-allowed-roles": [
           "MHS",
-          "ADM",
-          "PTG"
+          "ADM"
         ],
-        "x-pending-decisions": [
-          "DSN access",
-          "PTG verification scope"
-        ],
+        "description": "MHS must be the claimant or report owner.",
         "security": [
           {
             "bearerAuth": []
@@ -1894,12 +2255,7 @@ export const openApiDocument = {
         "x-implementation-status": "implemented-in-source",
         "x-allowed-roles": [
           "MHS",
-          "ADM",
-          "PTG"
-        ],
-        "x-pending-decisions": [
-          "DSN access",
-          "PTG verification scope"
+          "ADM"
         ],
         "security": [
           {
@@ -1954,45 +2310,6 @@ export const openApiDocument = {
           },
           "403": {
             "$ref": "#/components/responses/Forbidden"
-          }
-        }
-      }
-    },
-    "/lost-found/claims/{claim_id}/handover": {
-      "post": {
-        "tags": [
-          "Lost and Found"
-        ],
-        "summary": "Record in-person item handover",
-        "x-implementation-status": "implemented-in-source",
-        "x-allowed-roles": [
-          "ADM"
-        ],
-        "x-pending-decisions": [
-          "PTG handover scope"
-        ],
-        "security": [
-          {
-            "bearerAuth": []
-          }
-        ],
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/UuidClaimId"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "Handover timestamp recorded"
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "$ref": "#/components/responses/Forbidden"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
           },
           "409": {
             "$ref": "#/components/responses/Conflict"
@@ -2489,6 +2806,500 @@ export const openApiDocument = {
         }
       }
     },
+    "/directory/buildings": {
+      "get": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "List active campus buildings",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "PUB"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Building catalog and optional coordinates"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Create a campus building",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Building created"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/directory/buildings/{id}": {
+      "get": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Read a campus building",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "PUB"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Building details"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Update a campus building",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Delete an unreferenced campus building",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/directory/faculties": {
+      "get": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "List active faculties",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "PUB"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Faculty catalog"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Create a faculty",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Faculty created"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/directory/faculties/{id}": {
+      "get": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Read a faculty",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "PUB"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Faculty details"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Update a faculty",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Delete an unreferenced faculty",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/directory/programs": {
+      "get": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "List active study programs, optionally by faculty_id",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "PUB"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Program records include faculty and building names"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Create a study program",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Program created"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/directory/programs/{id}": {
+      "get": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Read a study program",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "PUB"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Program details"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Update a study program",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Delete an unreferenced study program",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
+    "/directory/laboratories": {
+      "get": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "List active laboratories, studios, and workshops",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "PUB"
+        ],
+        "security": [],
+        "responses": {
+          "200": {
+            "description": "Records include related program",
+            "faculty": null,
+            "and building": null
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Create a laboratory, studio, or workshop",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "Catalog record created"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      }
+    },
+    "/directory/laboratories/{id}": {
+      "get": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Read a laboratory, studio, or workshop",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "PUB"
+        ],
+        "security": [],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Catalog details"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        }
+      },
+      "patch": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Update a laboratory, studio, or workshop",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidId"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Updated"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          }
+        }
+      },
+      "delete": {
+        "tags": [
+          "Directory"
+        ],
+        "summary": "Delete an unreferenced directory entry",
+        "x-implementation-status": "implemented-in-source",
+        "x-allowed-roles": [
+          "ADM"
+        ],
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/UuidId"
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "409": {
+            "$ref": "#/components/responses/Conflict"
+          }
+        }
+      }
+    },
     "/notifications": {
       "get": {
         "tags": [
@@ -2720,6 +3531,7 @@ export const openApiDocument = {
           "ticket_no",
           "tracking_code",
           "status",
+          "assigned_unit_id",
           "created_at"
         ],
         "properties": {
@@ -2738,9 +3550,176 @@ export const openApiDocument = {
             "type": "string",
             "const": "Diterima"
           },
+          "assigned_unit_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "uuid",
+            "description": "Category default target unit captured when submitted"
+          },
           "created_at": {
             "type": "string",
             "format": "date-time"
+          }
+        }
+      },
+      "TicketSummary": {
+        "type": "object",
+        "required": [
+          "id",
+          "ticket_no",
+          "judul",
+          "gedung",
+          "ruangan",
+          "prioritas",
+          "status",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "ticket_no": {
+            "type": "string"
+          },
+          "judul": {
+            "type": "string"
+          },
+          "gedung": {
+            "type": "string"
+          },
+          "ruangan": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "prioritas": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "TicketDetail": {
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/TicketSummary"
+          },
+          {
+            "type": "object",
+            "required": [
+              "reporter_id",
+              "category_id",
+              "deskripsi",
+              "resolved_at"
+            ],
+            "properties": {
+              "reporter_id": {
+                "type": "string",
+                "format": "uuid"
+              },
+              "category_id": {
+                "type": "integer"
+              },
+              "deskripsi": {
+                "type": "string"
+              },
+              "assigned_unit_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "assigned_officer_id": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "uuid"
+              },
+              "assigned_unit_nama": {
+                "type": [
+                  "string",
+                  "null"
+                ]
+              },
+              "assigned_officer_nama": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "Returned only to ADM/PTG detail requests"
+              },
+              "resolved_at": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "format": "date-time"
+              }
+            }
+          }
+        ]
+      },
+      "TicketHistoryEvent": {
+        "type": "object",
+        "required": [
+          "id",
+          "status_baru",
+          "created_at"
+        ],
+        "properties": {
+          "id": {
+            "type": "integer"
+          },
+          "status_lama": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "status_baru": {
+            "type": "string"
+          },
+          "catatan": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Assignment entries show display names to ADM/PTG and a generic note to MHS"
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        }
+      },
+      "AssignableOfficer": {
+        "type": "object",
+        "required": [
+          "id",
+          "nama",
+          "nim_nip"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "nama": {
+            "type": "string"
+          },
+          "nim_nip": {
+            "type": "string"
           }
         }
       },
@@ -2790,6 +3769,7 @@ export const openApiDocument = {
           "lokasi",
           "tanggal_kejadian"
         ],
+        "description": "TEMUAN additionally requires photo, condition, discovery time, and custody_mode; claimed handover needs reported staff and location and stays unconfirmed until PTG receipt confirmation.",
         "properties": {
           "type": {
             "type": "string",
@@ -2822,6 +3802,30 @@ export const openApiDocument = {
             "format": "binary",
             "description": "JPG/PNG",
             "maximum 5 MiB": null
+          },
+          "kondisi_barang": {
+            "type": "string",
+            "maxLength": 2000
+          },
+          "waktu_penemuan": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "custody_mode": {
+            "type": "string",
+            "enum": [
+              "AT_LOCATION",
+              "REPORTER_SECURED",
+              "REPORTED_HANDED_TO_STAFF"
+            ]
+          },
+          "reported_staff_name": {
+            "type": "string",
+            "maxLength": 160
+          },
+          "reported_storage_location": {
+            "type": "string",
+            "maxLength": 240
           }
         }
       },

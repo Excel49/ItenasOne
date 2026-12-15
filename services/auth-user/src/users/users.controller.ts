@@ -4,7 +4,7 @@ import { CurrentUser } from '../common/current-user.decorator';
 import { AuthService } from '../auth/auth.service';
 import type { AuthenticatedUser } from '../security/user.guards';
 import { ForwardedUserGuard, Roles, RolesGuard } from '../security/user.guards';
-import { UpdateProfileDto, UpdateRoleDto, UpdateStatusDto } from './users.dto';
+import { UpdateProfileDto, UpdateRoleDto, UpdateStatusDto, UpdateUnitDto } from './users.dto';
 import { UsersService } from './users.service';
 
 @ApiTags('Profile')
@@ -54,5 +54,12 @@ export class AdminUsersController {
   @ApiOperation({ summary: 'Activate or deactivate a user (ADM only)' })
   changeStatus(@Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateStatusDto) {
     return this.users.changeStatus(id, dto.status);
+  }
+
+  @Patch(':id/unit')
+  @ApiOperation({ summary: 'Set or clear a user directory-unit association (ADM only)' })
+  setUnit(@Param('id', new ParseUUIDPipe()) id: string, @Body() dto: UpdateUnitDto) {
+    if (!Object.hasOwn(dto, 'unit_id')) throw new BadRequestException('unit_id must be provided; use null to clear the association');
+    return this.users.setUnit(id, dto.unit_id ?? null);
   }
 }

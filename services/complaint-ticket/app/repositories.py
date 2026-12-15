@@ -11,6 +11,13 @@ from .schemas import AssignmentUpdate, CategoryCreate, CategoryUpdate, TicketCre
 
 
 class TicketRepository:
+    def get_category(self, category_id: int) -> dict[str, Any] | None:
+        with pool.connection() as conn:
+            return conn.execute(
+                "SELECT id,nama,prioritas_default,unit_default_id FROM complaint_schema.categories WHERE id=%s",
+                (category_id,),
+            ).fetchone()
+
     def list_categories(self) -> list[dict[str, Any]]:
         with pool.connection() as conn:
             return conn.execute(
@@ -44,7 +51,7 @@ class TicketRepository:
         with pool.connection() as conn:
             return conn.execute("DELETE FROM complaint_schema.categories WHERE id=%s RETURNING id", (category_id,)).rowcount == 1
 
-    def create(self, reporter_id: UUID, body: TicketCreate, today: date) -> dict[str, Any]:
+    def create(self, reporter_id: UUID, body: TicketCreate, today: date, assigned_unit_id: UUID | None) -> dict[str, Any]:
         with pool.connection() as conn, conn.transaction():
             counter = conn.execute(
                 """INSERT INTO complaint_schema.ticket_counters(date_key,last_seq) VALUES(%s,1)
@@ -57,11 +64,11 @@ class TicketRepository:
             tracking_code = token_urlsafe(32)
             row = conn.execute(
                 """INSERT INTO complaint_schema.tickets
-                   (ticket_no,tracking_code,reporter_id,category_id,gedung,ruangan,judul,deskripsi,prioritas)
-                   VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s)
-                   RETURNING id,ticket_no,tracking_code,status,created_at""",
+                   (ticket_no,tracking_code,reporter_id,category_id,gedung,ruangan,judul,deskripsi,prioritas,assigned_unit_id)
+                   VALUES(%s,%s,%s,%s,%s,%s,%s,%s,%s,%s)
+                   RETURNING id,ticket_no,tracking_code,status,assigned_unit_id,created_at""",
                 (ticket_no, tracking_code, reporter_id, body.category_id, body.gedung.strip(), body.ruangan.strip() if body.ruangan else None,
-                 body.judul.strip(), body.deskripsi.strip(), body.prioritas.strip()),
+                 body.judul.strip(), body.deskripsi.strip(), body.prioritas.strip(), assigned_unit_id),
             ).fetchone()
             conn.execute(
                 "INSERT INTO complaint_schema.ticket_history(ticket_id,status_lama,status_baru,actor_id) VALUES(%s,NULL,'Diterima',%s)",
@@ -83,7 +90,7 @@ class TicketRepository:
         if role == "PTG":
             if unit_id is None:
                 raise HTTPException(403, "Petugas account has no assigned unit")
-            clauses.append("(assigned_unit_id=%s OR assigned_officer_id=%s)")
+            clauses.extend(("assigned_unit_id=%s", "assigned_officer_id=%s"))
             params.extend((unit_id, user_id))
         if status:
             clauses.append("status=%s")
@@ -147,8 +154,8 @@ class TicketRepository:
             ).fetchone()
             if not row:
                 raise HTTPException(404, "Ticket was not found")
-            if role == "PTG" and (unit_id is None or (row["assigned_unit_id"] != unit_id and row["assigned_officer_id"] != actor_id)):
-                raise HTTPException(403, "Ticket is not assigned to this officer or unit")
+            if role == "PTG" and (unit_id is None or row["assigned_unit_id"] != unit_id or row["assigned_officer_id"] != actor_id):
+                raise HTTPException(403, "Ticket is not assigned to this officer and unit")
             if target not in transitions[row["status"]]:
                 raise HTTPException(409, f"Transition {row['status']} -> {target} is not allowed")
             if role == "PTG" and not (row["status"] == "Ditugaskan" and target == "Diproses" or row["status"] == "Diproses" and target == "Selesai"):
@@ -166,21 +173,23 @@ class TicketRepository:
             )
             return {**updated, "reporter_id": row["reporter_id"]}
 
-    def assign(self, ticket_id: UUID, body: AssignmentUpdate, actor_id: UUID) -> dict[str, Any]:
+    def assign(self, ticket_id: UUID, body: AssignmentUpdate, actor_id: UUID, history_note: str) -> dict[str, Any]:
         with pool.connection() as conn, conn.transaction():
             row = conn.execute("SELECT status,assigned_unit_id,assigned_officer_id,reporter_id FROM complaint_schema.tickets WHERE id=%s FOR UPDATE", (ticket_id,)).fetchone()
             if not row:
                 raise HTTPException(404, "Ticket was not found")
             if row["status"] != "Diverifikasi":
                 raise HTTPException(409, "Only a verified ticket can be assigned")
+            if not row["assigned_unit_id"] or row["assigned_unit_id"] != body.assigned_unit_id:
+                raise HTTPException(409, "Assignment unit must match the ticket target unit")
             updated = conn.execute(
-                """UPDATE complaint_schema.tickets SET assigned_unit_id=%s,assigned_officer_id=%s,status='Ditugaskan'
+                """UPDATE complaint_schema.tickets SET assigned_officer_id=%s,status='Ditugaskan'
                    WHERE id=%s RETURNING id,status,assigned_unit_id,assigned_officer_id""",
-                (body.assigned_unit_id, body.assigned_officer_id, ticket_id),
+                (body.assigned_officer_id, ticket_id),
             ).fetchone()
             conn.execute(
                 "INSERT INTO complaint_schema.ticket_history(ticket_id,status_lama,status_baru,actor_id,catatan) VALUES(%s,'Diverifikasi','Ditugaskan',%s,%s)",
-                (ticket_id, actor_id, f"Unit {body.assigned_unit_id}"),
+                (ticket_id, actor_id, history_note),
             )
             return {**updated, "reporter_id": row["reporter_id"]}
 

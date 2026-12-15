@@ -59,16 +59,17 @@ flowchart LR
   D --- DB
   COMP -. REST: validasi unit, petugas, notifikasi .-> DIR
   LF -. REST: notifikasi .-> DIR
+  AUTH -. REST internal: validasi unit saat ADM menetapkan keanggotaan petugas .-> DIR
 ```
 
-Compose mempublikasikan web pada loopback `127.0.0.1:${WEB_PORT:-5173}`, Gateway pada `127.0.0.1:${GATEWAY_PORT:-3000}`, dan PostgreSQL pada `127.0.0.1:${POSTGRES_PORT:-5433}`. Working tree saat ini juga memuat port Auth `127.0.0.1:3001` untuk pengembangan langsung; hapus pemetaan itu sebelum deployment. Backend business service lainnya tidak dipublikasikan. Pada 11 Desember 2026 keenam image aplikasi berhasil dibangun dan tujuh container berstatus healthy.
+Compose mempublikasikan web pada loopback `127.0.0.1:${WEB_PORT:-5173}`, Gateway pada `127.0.0.1:${GATEWAY_PORT:-3000}`, dan PostgreSQL pada `127.0.0.1:${POSTGRES_PORT:-5433}`. Auth dan backend business service tidak dipublikasikan ke host; komunikasi layanan berjalan pada network Compose. Pada 11 Desember 2026 tujuh container berstatus healthy.
 
 ## Batas komunikasi dan keamanan
 
 - Browser menggunakan Gateway untuk API; service memverifikasi `X-Internal-Key`. Gateway memvalidasi JWT access HS256, memeriksa sesi aktif ke Auth Service, lalu meneruskan identitas terverifikasi sebagai header internal.
-- Setiap business service memakai runtime database role sendiri dan schema sendiri. ID `user`, `unit`, dan referensi objek lintas service adalah logical reference; tidak ada foreign key lintas schema.
+- Setiap business service memakai runtime database role sendiri dan schema sendiri. ID `user`, `unit`, dan referensi objek lintas service adalah logical reference; tidak ada foreign key lintas schema. Saat ADM menetapkan unit untuk akun petugas, Auth memvalidasi UUID unit melalui endpoint internal Directory dengan `X-Internal-Key`; Auth tetap hanya mengakses `auth_schema`.
 - History status bersifat append-only pada izin database. Proyeksi tracking publik dirancang hanya mengembalikan status/waktu, tanpa identitas pelapor.
-- Auth memakai bcrypt cost 12, access 30 menit, refresh 7 hari, rotasi refresh, dan pencabutan sesi di database. Tabel `auth_schema.sessions` tersedia dan flow revocation diuji melalui Gateway. Upload JPG/PNG dibatasi 5 MB dan endpoint publik 30 request/menit/IP; upload gambar valid masih perlu tes runtime.
+- Auth memakai bcrypt cost 12, access 30 menit, refresh 7 hari, rotasi refresh, dan pencabutan sesi di database. Endpoint internal validasi sesi dan lookup user dilindungi `X-Internal-Key`, diuji menolak key hilang/tidak cocok, serta fail closed bila key tidak dikonfigurasi. Upload JPG/PNG dibatasi 5 MB; unit test storage memeriksa signature valid, konsistensi MIME/ekstensi, dan batas ukuran. Endpoint upload terautentikasi belum diuji end-to-end pada pass ini.
 - Proposal menyebut email sebagai layanan opsional; notifikasi versi awal adalah notifikasi dalam aplikasi. Email tidak masuk batas implementasi ini.
 
 ## Alur domain dan state

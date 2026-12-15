@@ -1,4 +1,4 @@
-import { IsEmail, IsIn, IsOptional, IsString, MaxLength, MinLength } from 'class-validator';
+import { IsEmail, IsIn, IsOptional, IsString, IsUUID, MaxLength, MinLength } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 
 export class UpdateProfileDto {
@@ -21,4 +21,10 @@ export class UpdateStatusDto {
   @ApiProperty({ enum: ['ACTIVE', 'INACTIVE'] })
   @IsIn(['ACTIVE', 'INACTIVE'])
   status!: 'ACTIVE' | 'INACTIVE';
+}
+
+export class UpdateUnitDto {
+  @ApiProperty({ format: 'uuid', nullable: true, description: 'Directory unit ID, or null to clear the association' })
+  @IsOptional() @IsUUID()
+  unit_id!: string | null;
 }

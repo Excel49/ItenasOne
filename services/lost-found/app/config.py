@@ -14,6 +14,7 @@ class Settings(BaseSettings):
     DB_SCHEMA: str = "lost_found_schema"
     INTERNAL_SERVICE_KEY: str
     DIRECTORY_NOTIFICATION_SERVICE_URL: str = "http://directory-notification:3002"
+    AUTH_SERVICE_URL: str = "http://auth-user:3001"
     UPLOADS_PATH: Path = Path("./uploads")
 
 

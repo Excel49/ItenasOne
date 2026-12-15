@@ -11,6 +11,6 @@ notificationRouter.get('/', requireUser, asyncRoute(async (req, res) => res.json
 notificationRouter.patch('/:id/read', requireUser, asyncRoute(async (req, res) => res.json(await notificationService.markRead(req.params.id, req.user))));
 notificationInternalRouter.post('/notifications', asyncRoute(async (req, res) => res.status(201).json(await notificationService.create(notificationCreateSchema.parse(req.body)))));
 notificationInternalRouter.get('/units/:id', asyncRoute(async (req, res) => {
-  await directoryService.getUnit(req.params.id);
-  res.json({ id: req.params.id, exists: true });
+  const unit = await directoryService.getUnit(req.params.id, 'ADM');
+  res.json({ id: unit.id, nama: unit.nama, exists: true });
 }));

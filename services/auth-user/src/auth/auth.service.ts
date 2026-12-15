@@ -167,6 +167,33 @@ export class AuthService implements OnModuleInit {
     return result.rows[0];
   }
 
+  async listAssignableOfficers(unitId: string) {
+    const result = await this.database.query<{ id: string; nama: string; nim_nip: string }>(
+      `SELECT u.id,u.nama,u.nim_nip
+       FROM auth_schema.users u JOIN auth_schema.roles r ON r.id=u.role_id
+       WHERE r.name='PTG' AND u.status='ACTIVE' AND u.unit_id=$1
+       ORDER BY u.nama,u.id`,
+      [unitId],
+    );
+    return result.rows;
+  }
+
+  async listActiveAdministrators() {
+    const result = await this.database.query<{ id: string; nama: string }>(
+      `SELECT u.id,u.nama FROM auth_schema.users u JOIN auth_schema.roles r ON r.id=u.role_id
+       WHERE r.name='ADM' AND u.status='ACTIVE' ORDER BY u.nama,u.id`,
+    );
+    return result.rows;
+  }
+
+  async listActiveLostFoundStaff() {
+    const result = await this.database.query<{ id: string; nama: string }>(
+      `SELECT u.id,u.nama FROM auth_schema.users u JOIN auth_schema.roles r ON r.id=u.role_id
+       WHERE r.name='PTG' AND u.status='ACTIVE' ORDER BY u.nama,u.id LIMIT 200`,
+    );
+    return result.rows;
+  }
+
   publicUser(user: UserRow) {
     return { id: user.id, nim_nip: user.nim_nip, nama: user.nama, email: user.email, role: user.role, unit_id: user.unit_id, status: user.status, created_at: user.created_at };
   }

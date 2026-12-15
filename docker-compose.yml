@@ -57,8 +57,6 @@ services:
   auth-user:
     build:
       context: ./services/auth-user
-    ports:
-      - "127.0.0.1:3001:3001"
     restart: unless-stopped
     environment:
       NODE_ENV: production
@@ -72,6 +70,7 @@ services:
       JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:?Set JWT_ACCESS_SECRET in .env}
       JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:?Set JWT_REFRESH_SECRET in .env}
       INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Set INTERNAL_SERVICE_KEY in .env}
+      DIRECTORY_NOTIFICATION_SERVICE_URL: ${DIRECTORY_NOTIFICATION_SERVICE_URL:-http://directory-notification:3002}
       BOOTSTRAP_ADMIN_NIM_NIP: ${BOOTSTRAP_ADMIN_NIM_NIP:-}
       BOOTSTRAP_ADMIN_NAME: ${BOOTSTRAP_ADMIN_NAME:-}
       BOOTSTRAP_ADMIN_EMAIL: ${BOOTSTRAP_ADMIN_EMAIL:-}
@@ -79,6 +78,8 @@ services:
       WEB_ORIGIN: ${WEB_ORIGIN:-http://localhost}
     depends_on:
       postgres:
+        condition: service_healthy
+      directory-notification:
         condition: service_healthy
     healthcheck:
       test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3001/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
@@ -133,9 +134,12 @@ services:
       DB_SCHEMA: lost_found_schema
       INTERNAL_SERVICE_KEY: ${INTERNAL_SERVICE_KEY:?Set INTERNAL_SERVICE_KEY in .env}
       DIRECTORY_NOTIFICATION_SERVICE_URL: ${DIRECTORY_NOTIFICATION_SERVICE_URL:-http://directory-notification:3002}
+      AUTH_SERVICE_URL: ${AUTH_SERVICE_URL:-http://auth-user:3001}
       UPLOADS_PATH: /data/uploads
     depends_on:
       postgres:
+        condition: service_healthy
+      auth-user:
         condition: service_healthy
     volumes:
       - lost_found_uploads:/data/uploads

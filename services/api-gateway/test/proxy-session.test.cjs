@@ -41,8 +41,90 @@ test('Gateway Swagger document includes the proxied API contract', () => {
   assert.ok(Object.keys(openApiDocument.paths).length >= 37);
   assert.ok(openApiDocument.paths['/auth/register']);
   assert.ok(openApiDocument.paths['/complaints/{ticket_id}/status']);
-  assert.ok(openApiDocument.paths['/lost-found/claims/{claim_id}/handover']);
+  assert.ok(openApiDocument.paths['/complaints/{ticket_id}/assignable-officers']);
+  assert.ok(openApiDocument.paths['/lost-found/claims/validate-ticket']);
+  assert.ok(openApiDocument.paths['/lost-found/claims/confirm-handover']);
   assert.ok(openApiDocument.paths['/notifications/{id}/read']);
+  assert.ok(openApiDocument.paths['/directory/buildings']);
+  assert.ok(openApiDocument.paths['/directory/programs']);
+  assert.ok(openApiDocument.paths['/directory/laboratories']);
+});
+
+test('Gateway exposes catalog reads and restricts catalog writes to ADM', async () => {
+  const priorFetch = global.fetch;
+  const priorKey = process.env.INTERNAL_SERVICE_KEY;
+  process.env.INTERNAL_SERVICE_KEY = 'test-internal-service-key';
+  const calls = [];
+  global.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return String(url).includes('/sessions/validate') ? Response.json({ active: true }) : Response.json([], { status: init.method === 'POST' ? 201 : 200 });
+  };
+  try {
+    const anonymous = buildProxyMiddleware({ verifyAsync: async () => { throw new Error('must not validate anonymous request'); } });
+    const publicReq = request(); publicReq.method = 'GET'; publicReq.originalUrl = '/api/v1/directory/buildings';
+    publicReq.header = () => undefined;
+    const publicRes = responseRecorder();
+    await anonymous(publicReq, publicRes, () => {});
+    assert.equal(publicRes.code, 200);
+    assert.match(calls[0].url, /directory-notification:3002\/directory\/buildings$/);
+
+    const mhsMiddleware = buildProxyMiddleware({ verifyAsync: async () => claims });
+    const deniedReq = request(); deniedReq.method = 'POST'; deniedReq.originalUrl = '/api/v1/directory/buildings';
+    const denied = responseRecorder();
+    await mhsMiddleware(deniedReq, denied, () => {});
+    assert.equal(denied.code, 403);
+
+    const admMiddleware = buildProxyMiddleware({ verifyAsync: async () => ({ ...claims, role: 'ADM' }) });
+    const allowedReq = request('ADM'); allowedReq.method = 'POST'; allowedReq.originalUrl = '/api/v1/directory/buildings'; allowedReq.body = { nama: 'QA Building' };
+    allowedReq.header = (name) => name.toLowerCase() === 'authorization' ? 'Bearer test-access-token' : name.toLowerCase() === 'content-type' ? 'application/json' : undefined;
+    const allowed = responseRecorder();
+    await admMiddleware(allowedReq, allowed, () => {});
+    assert.equal(allowed.code, 201);
+    assert.equal(calls.at(-1).init.headers.get('x-user-role'), 'ADM');
+  } finally { global.fetch = priorFetch; process.env.INTERNAL_SERVICE_KEY = priorKey; }
+});
+
+test('Gateway restricts assignment candidate lookup to ADM', async () => {
+  const priorFetch = global.fetch;
+  const calls = [];
+  global.fetch = async (url) => { calls.push(String(url)); return Response.json({ active: true }); };
+  try {
+    const middleware = buildProxyMiddleware({ verifyAsync: async () => ({ ...claims, role: 'PTG' }) });
+    const req = request('PTG');
+    req.originalUrl = '/api/v1/complaints/11111111-1111-4111-8111-111111111111/assignable-officers';
+    const res = responseRecorder();
+    await middleware(req, res, () => {});
+    assert.equal(res.code, 403);
+    assert.equal(calls.length, 1);
+  } finally { global.fetch = priorFetch; }
+});
+
+test('Gateway permits PTG Lost & Found tasks and denies MHS access to the PTG queue', async () => {
+  const priorFetch = global.fetch;
+  const priorKey = process.env.INTERNAL_SERVICE_KEY;
+  process.env.INTERNAL_SERVICE_KEY = 'test-internal-service-key';
+  const calls = [];
+  global.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return String(url).includes('/sessions/validate') ? Response.json({ active: true }) : Response.json({ custody: [], pickups: [] });
+  };
+  try {
+    const mhsMiddleware = buildProxyMiddleware({ verifyAsync: async () => claims });
+    const denied = responseRecorder();
+    const req = request('MHS'); req.originalUrl = '/api/v1/lost-found/tasks';
+    await mhsMiddleware(req, denied, () => {});
+    assert.equal(denied.code, 403);
+    assert.equal(calls.length, 1);
+
+    calls.length = 0;
+    const ptgMiddleware = buildProxyMiddleware({ verifyAsync: async () => ({ ...claims, role: 'PTG' }) });
+    const allowed = responseRecorder();
+    await ptgMiddleware(req, allowed, () => {});
+    assert.equal(allowed.code, 200);
+    assert.equal(calls.length, 2);
+    assert.match(calls[1].url, /lost-found:8002\/tasks$/);
+    assert.equal(calls[1].init.headers.get('x-user-role'), 'PTG');
+  } finally { global.fetch = priorFetch; process.env.INTERNAL_SERVICE_KEY = priorKey; }
 });
 
 test('Gateway rejects a revoked session before proxying to a business service', async () => {

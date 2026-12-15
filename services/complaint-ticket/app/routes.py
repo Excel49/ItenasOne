@@ -9,10 +9,10 @@ from zoneinfo import ZoneInfo
 from fastapi import APIRouter, Depends, File, HTTPException, Path, Query, UploadFile, Response
 
 from .file_storage import delete_image, save_image
-from .integrations import create_notification, validate_officer, validate_unit
+from .integrations import assignment_names, create_notification, list_assignable_officers, validate_officer, validate_unit
 from .repositories import ticket_repository
 from .schemas import (
-    AdditionalDataUpdate, AssignmentUpdate, CategoryCreate, CategoryResponse, CategoryUpdate,
+    AdditionalDataUpdate, AssignableOfficer, AssignmentUpdate, CategoryCreate, CategoryResponse, CategoryUpdate,
     PublicTrackingResponse, StatusUpdate, TicketCreate, TicketCreated, TicketDetail,
     TicketHistoryEvent, TicketSummary,
 )
@@ -30,7 +30,7 @@ def _owned_or_assigned(ticket_id: UUID, user: tuple[UUID, str, UUID | None]) -> 
         raise HTTPException(404, "Ticket was not found")
     if role == "ADM" or role == "MHS" and ticket["reporter_id"] == user_id:
         return ticket
-    if role == "PTG" and (ticket["assigned_officer_id"] == user_id or unit_id and ticket["assigned_unit_id"] == unit_id):
+    if role == "PTG" and unit_id is not None and ticket["assigned_unit_id"] == unit_id and ticket["assigned_officer_id"] == user_id:
         return ticket
     raise HTTPException(403, "You may not access this ticket")
 
@@ -70,8 +70,14 @@ def delete_category(category_id: Annotated[int, Path(gt=0)], user=Depends(requir
 @router.post("", response_model=TicketCreated, status_code=201)
 def create_ticket(body: TicketCreate, user=Depends(require_user)):
     reporter_id = require_mhs(user)
+    category = ticket_repository.get_category(body.category_id)
+    if category is None:
+        raise HTTPException(404, "Category was not found")
+    assigned_unit_id = category["unit_default_id"]
+    if assigned_unit_id:
+        validate_unit(assigned_unit_id)
     today = datetime.now(ZoneInfo("Asia/Jakarta")).date()
-    result = ticket_repository.create(reporter_id, body, today)
+    result = ticket_repository.create(reporter_id, body, today, assigned_unit_id)
     create_notification(reporter_id, "Pengaduan diterima", f"Pengaduan {result['ticket_no']} telah diterima.", result["id"])
     logger.info("Created complaint ticket %s", result["ticket_no"])
     return result
@@ -144,13 +150,33 @@ def export_statistics(
 
 @router.get("/{ticket_id}", response_model=TicketDetail)
 def ticket_detail(ticket_id: UUID, user=Depends(require_user)):
-    return _owned_or_assigned(ticket_id, user)
+    ticket = _owned_or_assigned(ticket_id, user)
+    _user_id, role, _unit_id = user
+    if role in ("ADM", "PTG"):
+        ticket = dict(ticket)
+        ticket["assigned_unit_nama"], ticket["assigned_officer_nama"] = assignment_names(
+            ticket.get("assigned_unit_id"), ticket.get("assigned_officer_id"),
+        )
+    return ticket
 
 
 @router.get("/{ticket_id}/history", response_model=list[TicketHistoryEvent])
 def ticket_history(ticket_id: UUID, user=Depends(require_user)):
-    _owned_or_assigned(ticket_id, user)
-    return ticket_repository.history(ticket_id)
+    ticket = _owned_or_assigned(ticket_id, user)
+    _user_id, role, _unit_id = user
+    rows = ticket_repository.history(ticket_id)
+    assignment_note = None
+    if any(row["status_baru"] == "Ditugaskan" for row in rows):
+        if role in ("ADM", "PTG"):
+            unit_name, officer_name = assignment_names(ticket.get("assigned_unit_id"), ticket.get("assigned_officer_id"))
+            assignment_note = f"Petugas: {officer_name or 'Petugas terkait'} · Unit: {unit_name or 'Unit terkait'}"
+        else:
+            assignment_note = "Tiket diteruskan ke unit penanganan."
+    return [
+        {**{key: value for key, value in row.items() if key != "actor_id"},
+         **({"catatan": assignment_note} if row["status_baru"] == "Ditugaskan" else {})}
+        for row in rows
+    ]
 
 
 @router.patch("/{ticket_id}/additional-data")
@@ -173,14 +199,35 @@ def update_ticket_status(ticket_id: UUID, body: StatusUpdate, user=Depends(requi
 @router.patch("/{ticket_id}/assignment")
 def assign_ticket(ticket_id: UUID, body: AssignmentUpdate, user=Depends(require_user)):
     actor_id = require_admin(user)
+    ticket = ticket_repository.get(ticket_id)
+    if not ticket:
+        raise HTTPException(404, "Ticket was not found")
+    if ticket["assigned_unit_id"] != body.assigned_unit_id:
+        raise HTTPException(409, "Petugas must belong to the ticket's target unit")
     validate_unit(body.assigned_unit_id)
     if body.assigned_officer_id:
         validate_officer(body.assigned_officer_id, body.assigned_unit_id)
-    updated = ticket_repository.assign(ticket_id, body, actor_id)
+    unit_name, officer_name = assignment_names(body.assigned_unit_id, body.assigned_officer_id)
+    assignment_note = f"Petugas: {officer_name or 'Petugas terkait'} · Unit: {unit_name or 'Unit terkait'}"
+    updated = ticket_repository.assign(ticket_id, body, actor_id, assignment_note)
     create_notification(updated["reporter_id"], "Pengaduan ditugaskan", "Pengaduan telah ditugaskan ke unit penanganan.", ticket_id)
     if body.assigned_officer_id:
         create_notification(body.assigned_officer_id, "Tugas pengaduan baru", "Anda menerima penugasan pengaduan.", ticket_id)
     return {key: updated[key] for key in ("id", "status", "assigned_unit_id", "assigned_officer_id")}
+
+
+@router.get("/{ticket_id}/assignable-officers", response_model=list[AssignableOfficer])
+def assignable_officers(ticket_id: UUID, user=Depends(require_user)):
+    require_admin(user)
+    ticket = ticket_repository.get(ticket_id)
+    if not ticket:
+        raise HTTPException(404, "Ticket was not found")
+    if ticket["status"] != "Diverifikasi":
+        raise HTTPException(409, "Only a verified ticket can be assigned")
+    unit_id = ticket["assigned_unit_id"]
+    if not unit_id:
+        return []
+    return list_assignable_officers(unit_id)
 
 
 @router.post("/{ticket_id}/attachments", status_code=201)

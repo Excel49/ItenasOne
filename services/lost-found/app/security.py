@@ -36,3 +36,10 @@ def require_admin(user: tuple[UUID, str]) -> UUID:
     if role != "ADM":
         raise HTTPException(status_code=403, detail="Administrator role is required")
     return user_id
+
+
+def require_ptg(user: tuple[UUID, str]) -> UUID:
+    user_id, role = user
+    if role != "PTG":
+        raise HTTPException(status_code=403, detail="Petugas Lost & Found diperlukan")
+    return user_id

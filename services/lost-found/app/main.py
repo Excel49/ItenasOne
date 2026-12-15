@@ -5,7 +5,7 @@ from fastapi import FastAPI, HTTPException
 
 from .database import pool
 from .errors import register_error_handlers
-from .routes import claim_router, router, stats_router
+from .routes import claim_router, router, stats_router, task_router
 
 logging.basicConfig(level=logging.INFO, format='%(asctime)s %(levelname)s %(name)s %(message)s')
 logger = logging.getLogger('itenas_one.lost_found')
@@ -22,13 +22,14 @@ async def lifespan(_app: FastAPI):
 app = FastAPI(
     title='ITENAS ONE Lost & Found Service',
     version='1.0.0',
-    description='Public item search and tracking. Report creation and claims are pending unresolved access/matching decisions.',
+    description='Lost & Found custody, claimant conversations, official receipt, administrator review, and one-time PTG handover workflow.',
     lifespan=lifespan,
 )
 register_error_handlers(app)
 app.include_router(router)
 app.include_router(claim_router)
 app.include_router(stats_router)
+app.include_router(task_router)
 
 
 @app.get('/health/live', tags=['Health'])

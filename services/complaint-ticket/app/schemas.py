@@ -31,6 +31,7 @@ class TicketCreated(BaseModel):
     ticket_no: str
     tracking_code: str
     status: str
+    assigned_unit_id: UUID | None = None
     created_at: datetime
 
 
@@ -63,6 +64,8 @@ class TicketDetail(TicketSummary):
     deskripsi: str
     assigned_unit_id: UUID | None
     assigned_officer_id: UUID | None
+    assigned_unit_nama: str | None = None
+    assigned_officer_nama: str | None = None
     resolved_at: datetime | None
 
 
@@ -70,7 +73,6 @@ class TicketHistoryEvent(BaseModel):
     id: int
     status_lama: str | None
     status_baru: str
-    actor_id: UUID | None
     catatan: str | None
     created_at: datetime
 
@@ -84,7 +86,13 @@ class StatusUpdate(BaseModel):
 class AssignmentUpdate(BaseModel):
     model_config = ConfigDict(extra="forbid")
     assigned_unit_id: UUID
-    assigned_officer_id: UUID | None = None
+    assigned_officer_id: UUID
+
+
+class AssignableOfficer(BaseModel):
+    id: UUID
+    nama: str
+    nim_nip: str
 
 
 class AdditionalDataUpdate(BaseModel):

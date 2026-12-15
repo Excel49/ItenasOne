@@ -12,7 +12,7 @@ Diagram ERD yang diturunkan dari migration aktual tersedia di [erd.md](erd.md). 
 - Each schema has a migration owner and a restricted runtime role: `auth_migrator`/`auth_app`, `complaint_migrator`/`complaint_app`, `lost_found_migrator`/`lost_found_app`, `directory_migrator`/`directory_app`.
 - Runtime roles receive USAGE only on their own schema and CRUD grants on tables created there. They have no grants on other service schemas. History tables deny UPDATE, DELETE, and TRUNCATE to runtime roles. Migration owners are distinct from runtime users.
 - `schema_migrations` is infrastructure metadata in each schema, not a domain entity from the ERD. It records service-specific migration versions.
-- No sample campus users, facilities, units, categories, or reports are inserted. Only the four proposal-defined authenticated role codes (MHS, DSN, PTG, ADM) are seeded as reference rows.
+- Demo account seeds remain separate. Migration 002 provides a separate idempotent official campus directory seed; it preserves and deactivates DEMO facility/unit rows rather than deleting them.
 
 ## Tables and relationships
 
@@ -39,6 +39,8 @@ One category has many tickets; one ticket has many history rows and attachments.
 
 ### `lost_found_schema`
 
+Migration 003 extends the report and claim entities for confirmed custody, messages, and one-time pickup tickets; migrations 004/005 correct system-message actors and record the PTG ticket-validation event. Legacy TEMUAN items enter the receipt queue during migration and are never assumed to be stored already. Reports become claimable only after PTG records official custody.
+
 | Table | Attributes and constraints |
 | --- | --- |
 | `items` | `id` UUID PK; `item_no` varchar(32) NOT NULL UNIQUE; `tracking_code` varchar(128) NOT NULL UNIQUE; `type` varchar(20) NOT NULL (`HILANG`/`TEMUAN`); `reporter_id` UUID logical user reference; `kategori` varchar(120) NOT NULL; `nama_barang` varchar(200) NOT NULL; `deskripsi` text NOT NULL; `lokasi` varchar(240) NOT NULL; `tanggal_kejadian` date NOT NULL; `foto_path` varchar(500) nullable; `status` varchar(40) NOT NULL default `Dilaporkan` and constrained to proposal item states; `created_at` timestamptz NOT NULL default now(). |
@@ -53,12 +55,18 @@ One item has many history rows and claims. Each match row references two `items`
 
 | Table | Attributes and constraints |
 | --- | --- |
-| `service_units` | `id` UUID PK; `nama` varchar(160) NOT NULL; `pic_nama` varchar(160) nullable; `kontak_email` varchar(254) nullable; `kontak_telp` varchar(40) nullable. |
-| `facilities` | `id` UUID PK; `nama` varchar(180) NOT NULL; `jenis` varchar(120) NOT NULL; `gedung` varchar(120) NOT NULL; `lantai` varchar(40) nullable; `deskripsi_lokasi` text NOT NULL; `jam_operasional` varchar(240) nullable; `unit_id` UUID NOT NULL FK → `service_units.id`. |
+| `service_units` | `id` UUID PK; `nama` varchar(160) NOT NULL; `pic_nama` varchar(160) nullable; `kontak_email` varchar(254) nullable; `kontak_telp` varchar(40) nullable; `is_active` boolean NOT NULL default true. |
+| `campus_buildings` | `id` UUID PK; unique `nama` and nullable unique `nomor`; optional description/contact/photo/source; verification state; optional coordinate pair; active flag. |
+| `faculties` | `id` UUID PK; unique `kode` and `nama`; optional description/contact/photo/source; verification state and active flag. |
+| `study_programs` | `id` UUID PK; `faculty_id` FK; optional `building_id` FK; `nama`; constrained `jenjang`; optional description/contact/photo/source; verification state and active flag; unique faculty/name/level. |
+| `laboratories` | `id` UUID PK; optional `study_program_id` and `building_id` FKs; `nama`; constrained `jenis` (LABORATORIUM/STUDIO/WORKSHOP/LAINNYA); optional description/contact/photo/source; verification state and active flag. |
+| `facilities` | Existing ID/name/type/location/description/hours plus nullable `unit_id`, `building_id`, `faculty_id`, and `study_program_id` references; optional contact/photo/source/coordinates; verification and active state. Coordinates must be a valid pair. |
 | `service_guides` | `id` UUID PK; `facility_id` UUID NOT NULL FK → `facilities.id`; `judul` varchar(200) NOT NULL; `langkah` text NOT NULL. |
 | `notifications` | `id` UUID PK; `recipient_id` UUID logical user reference; `tipe` varchar(80) NOT NULL; `judul` varchar(200) NOT NULL; `pesan` text NOT NULL; `ref_type` varchar(80) nullable; `ref_id` UUID nullable; `is_read` boolean NOT NULL default false; `created_at` timestamptz NOT NULL default now(). |
 
 One unit manages many facilities; one facility has many guides. Notification recipient and reference IDs are logical cross-service IDs, not foreign keys.
+
+Migration `services/directory-notification/migrations/002_campus_directory` adds normalized campus records and safe relations. ADM catalog CRUD is available through the Directory API; MHS/DSN/PTG reads are limited to active entries. Data source and verification caveats are documented in `docs/directory-data-sources.md`. Apply the migration before running `python infra/postgres/seed_directory.py`.
 
 ## Decisions for unspecified database details
 
