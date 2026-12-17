@@ -10,7 +10,7 @@ import { ticketHandoverPayload, ticketValidationPayload } from './lostFoundTicke
 const roleLabel = { MHS: 'Mahasiswa', DSN: 'Dosen', PTG: 'Petugas', ADM: 'Administrator' }
 const roleNavigation = {
   MHS: [['Ringkasan', Home], ['Pengaduan', ClipboardList], ['Lost & Found', PackageSearch], ['Direktori', MapPin], ['Notifikasi', Bell], ['Profil', UserRound]],
-  DSN: [['Ringkasan', Home], ['Direktori', MapPin], ['Profil', UserRound]],
+  DSN: [['Ringkasan', Home], ['Pengaduan', ClipboardList], ['Lost & Found', PackageSearch], ['Direktori', MapPin], ['Notifikasi', Bell], ['Profil', UserRound]],
   PTG: [['Ringkasan', Home], ['Pengaduan', ClipboardList], ['Lost & Found', PackageSearch], ['Direktori', MapPin], ['Notifikasi', Bell], ['Profil', UserRound]],
   ADM: [['Ringkasan', Home], ['Pengaduan', ClipboardList], ['Lost & Found', PackageSearch], ['Direktori', MapPin], ['Notifikasi', Bell], ['Pengguna', Users], ['Profil', UserRound]],
 }
@@ -21,7 +21,7 @@ const shortDate = (value) => value ? new Intl.DateTimeFormat('id-ID', { dateStyl
 const fileFrom = (event) => event.target.files?.[0]
 
 function Brand() {
-  return <div className="brand"><div className="brand-mark"><span>I</span><i /></div><div className="brand-copy"><b>ITENAS <em>ONE</em></b><small>Campus Service Platform</small></div></div>
+  return <div className="brand"><div className="brand-mark" aria-hidden="true"><svg viewBox="0 0 32 32"><path d="M16 1.5 30.5 16 16 30.5 1.5 16 16 1.5Z" fill="none" stroke="currentColor" strokeWidth="1.8"/><circle cx="16" cy="16" r="8.5" fill="none" stroke="currentColor" strokeWidth="1.4"/><path d="m16 10.5 5.2 10h-10.4l5.2-10Z" fill="currentColor"/></svg></div><div className="brand-copy"><b>ITENAS <em>ONE</em></b><small>Campus Service Platform</small></div></div>
 }
 
 function Field({ label, children, required = false }) {
@@ -62,10 +62,13 @@ function App() {
   const [busy, setBusy] = useState(false)
   const [page, setPage] = useState('Ringkasan')
   const [mobileMenu, setMobileMenu] = useState(false)
+  const [sidebarCollapsed, setSidebarCollapsed] = useState(false)
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [loading, setLoading] = useState(false)
   const [search, setSearch] = useState('')
+  const [complaintStatusFilter, setComplaintStatusFilter] = useState('Semua')
+  const [complaintCategoryFilter, setComplaintCategoryFilter] = useState('')
   const [complaints, setComplaints] = useState([])
   const [categories, setCategories] = useState([])
   const [items, setItems] = useState([])
@@ -96,12 +99,16 @@ function App() {
   const [claimPhoto, setClaimPhoto] = useState(null)
   const [foundCustodyMode, setFoundCustodyMode] = useState('AT_LOCATION')
   const [reportType, setReportType] = useState('HILANG')
+  const [reportItemOpen, setReportItemOpen] = useState(false)
 
   const role = user?.role || ''
   const navigation = roleNavigation[role] || []
-  const canUseComplaints = ['MHS', 'PTG', 'ADM'].includes(role)
-  const canUseLostFound = ['MHS', 'PTG', 'ADM'].includes(role)
+  const isCampusUser = ['MHS', 'DSN'].includes(role)
+  const canUseComplaints = ['MHS', 'DSN', 'PTG', 'ADM'].includes(role)
+  const canUseLostFound = ['MHS', 'DSN', 'PTG', 'ADM'].includes(role)
   const visibleComplaints = useMemo(() => complaints.filter((row) => `${row.ticket_no || ''} ${row.judul || ''} ${row.status || ''}`.toLowerCase().includes(search.toLowerCase())), [complaints, search])
+  const filteredComplaints = useMemo(() => visibleComplaints.filter((row) => (complaintStatusFilter === 'Semua' || row.status === complaintStatusFilter) && (!complaintCategoryFilter || String(row.category_id) === complaintCategoryFilter)), [visibleComplaints, complaintStatusFilter, complaintCategoryFilter])
+  const complaintStatusOptions = useMemo(() => ['Semua', ...new Set([...ticketStates, ...complaints.map((row) => row.status).filter(Boolean)])], [complaints])
   const visibleItems = useMemo(() => items.filter((row) => `${row.item_no || ''} ${row.nama_barang || ''} ${row.kategori || ''} ${row.lokasi || ''}`.toLowerCase().includes(search.toLowerCase())), [items, search])
   const activeClaimItemIds = useMemo(() => claims.filter((claim) => ['Diajukan', 'Perlu Informasi', 'Disetujui', 'Siap Diambil'].includes(claim.status)).map((claim) => claim.item_id), [claims])
 
@@ -123,13 +130,13 @@ function App() {
     try {
       if (target === 'Ringkasan') {
         const jobs = []
-        if (['MHS', 'ADM', 'PTG'].includes(currentUser.role)) jobs.push(api.get(currentUser.role === 'MHS' ? '/complaints/mine' : '/complaints').then(({ data }) => setComplaints(Array.isArray(data) ? data : data.items || [])))
-        if (['MHS', 'ADM'].includes(currentUser.role)) jobs.push(api.get('/lost-found/items', { params: { limit: 6 } }).then(({ data }) => setItems(Array.isArray(data) ? data : [])))
-        if (['MHS', 'ADM', 'PTG'].includes(currentUser.role)) jobs.push(api.get('/notifications', { params: { limit: 5 } }).then(({ data }) => setNotifications(Array.isArray(data) ? data : data.items || [])))
+        if (['MHS', 'DSN', 'ADM', 'PTG'].includes(currentUser.role)) jobs.push(api.get(['MHS', 'DSN'].includes(currentUser.role) ? '/complaints/mine' : '/complaints').then(({ data }) => setComplaints(Array.isArray(data) ? data : data.items || [])))
+        if (['MHS', 'DSN', 'ADM'].includes(currentUser.role)) jobs.push(api.get('/lost-found/items', { params: { limit: 6 } }).then(({ data }) => setItems(Array.isArray(data) ? data : [])))
+        if (['MHS', 'DSN', 'ADM', 'PTG'].includes(currentUser.role)) jobs.push(api.get('/notifications', { params: { limit: 5 } }).then(({ data }) => setNotifications(Array.isArray(data) ? data : data.items || [])))
         await Promise.all(jobs)
       } else if (target === 'Pengaduan') {
         if (!canUseComplaints) throw new Error('Akses modul pengaduan belum ditetapkan untuk role Anda.')
-        const path = currentUser.role === 'MHS' ? '/complaints/mine' : '/complaints'
+        const path = ['MHS', 'DSN'].includes(currentUser.role) ? '/complaints/mine' : '/complaints'
         const requests = [api.get(path), api.get('/complaints/categories')]
         if (currentUser.role === 'ADM') requests.push(api.get('/directory/units', { params: { limit: 100 } }))
         const [{ data }, categoryResponse, unitResponse] = await Promise.all(requests)
@@ -138,7 +145,7 @@ function App() {
       } else if (target === 'Buat Pengaduan') {
         const { data } = await api.get('/complaints/categories'); setCategories(data || [])
       } else if (target === 'Lost & Found') {
-        if (!['MHS', 'PTG', 'ADM'].includes(currentUser.role)) throw new Error('Akses modul Lost & Found belum ditetapkan untuk role Anda.')
+        if (!['MHS', 'DSN', 'PTG', 'ADM'].includes(currentUser.role)) throw new Error('Akses modul Lost & Found belum ditetapkan untuk role Anda.')
         if (currentUser.role === 'PTG') {
           const { data } = await api.get('/lost-found/tasks'); setLostFoundTasks(data || { custody: [], pickups: [] })
           setMyItemIds([])
@@ -147,7 +154,7 @@ function App() {
             api.get('/lost-found/items', { params: { limit: 100 } }),
             currentUser.role === 'ADM' ? api.get('/lost-found/claims', { params: { limit: 100 } }) : api.get('/lost-found/claims/mine'),
             currentUser.role === 'ADM' ? api.get('/auth/admin/users', { params: { limit: 100 } }) : Promise.resolve(null),
-            currentUser.role === 'MHS' ? api.get('/lost-found/items/mine', { params: { limit: 100 } }) : Promise.resolve(null),
+            ['MHS', 'DSN'].includes(currentUser.role) ? api.get('/lost-found/items/mine', { params: { limit: 100 } }) : Promise.resolve(null),
           ]
           const [itemResponse, claimResponse, userResponse, mineResponse] = await Promise.all(requests)
           setItems(Array.isArray(itemResponse.data) ? itemResponse.data : []); setClaims(claimResponse.data || [])
@@ -265,7 +272,7 @@ function App() {
   if (authLoading) return <div className="boot-screen"><Brand /><p>Memeriksa sesi…</p></div>
   if (!user) return <Login onLogin={signIn} onRegister={signUp} loading={busy} error={authError} />
 
-  const pageTitle = page === 'Ringkasan' ? 'Ringkasan' : page
+  const pageTitle = page === 'Ringkasan' ? 'Beranda' : page
   const unread = notifications.filter((entry) => !entry.is_read).length
   const filteredFacilities = facilities.filter((row) => `${row.nama} ${row.jenis} ${row.gedung} ${row.unit_nama || ''} ${row.faculty_nama || ''} ${row.program_nama || ''}`.toLowerCase().includes(search.toLowerCase())
     && (!directoryFilters.category || row.jenis === directoryFilters.category)
@@ -283,37 +290,43 @@ function App() {
     && (!directoryFilters.building_id || row.building_id === directoryFilters.building_id)
     && (!directoryFilters.faculty_id || programs.find((program) => program.id === row.study_program_id)?.faculty_id === directoryFilters.faculty_id))
 
-  return <div className="workspace">
+  return <div className={`workspace ${sidebarCollapsed ? 'sidebar-collapsed' : ''}`}>
     {mobileMenu && <button className="nav-scrim" aria-label="Tutup navigasi" onClick={() => setMobileMenu(false)} />}
-    <aside className={`side-nav ${mobileMenu ? 'open' : ''}`}><div className="side-brand"><Brand /><button className="mobile-close" onClick={() => setMobileMenu(false)} aria-label="Tutup"><X size={18} /></button></div><p className="nav-caption">LAYANAN KAMPUS</p><nav>{navigation.map(([label, Icon]) => <button key={label} className={`nav-item ${page === label ? 'active' : ''}`} onClick={() => openPage(label)}><Icon size={18} /><span>{label}</span>{label === 'Notifikasi' && unread > 0 && <b className="nav-badge">{unread}</b>}</button>)}</nav><div className="side-bottom"><div className="side-safety"><ShieldCheck size={19} /><span><b>Akses terlindungi</b><small>Hak akses mengikuti peran akun.</small></span></div><small>ITENAS ONE · Prototype</small></div></aside>
-    <main className="main-view"><header className="app-header"><div className="header-left"><button className="mobile-menu" onClick={() => setMobileMenu(true)} aria-label="Buka navigasi"><Menu size={20} /></button><span>Workspace</span><b>/</b><strong>{pageTitle}</strong></div><div className="header-user"><div className="user-avatar">{(user.nama || 'U').slice(0, 1).toUpperCase()}</div><span><b>{user.nama}</b><small>{roleLabel[role] || role}</small></span><button className="logout-button" disabled={busy} onClick={signOut} title="Keluar"><LogOut size={17} /></button></div></header>
+    <aside className={`side-nav ${mobileMenu ? 'open' : ''}`}><div className="side-brand"><Brand /><button className="mobile-close" onClick={() => setMobileMenu(false)} aria-label="Tutup"><X size={18} /></button></div><p className="nav-caption">LAYANAN KAMPUS</p><nav>{navigation.map(([label, Icon]) => <button key={label} className={`nav-item ${page === label ? 'active' : ''}`} onClick={() => openPage(label)} title={sidebarCollapsed ? label : undefined}><Icon size={18} /><span>{label === 'Ringkasan' ? 'Beranda' : label}</span>{label === 'Notifikasi' && unread > 0 && <b className="nav-badge">{unread}</b>}</button>)}</nav><div className="side-bottom"><div className="side-safety"><ShieldCheck size={19} /><span><b>Akses terlindungi</b><small>Hak akses mengikuti peran akun.</small></span></div><small>ITENAS ONE · Prototype</small></div></aside>
+    <main className="main-view"><header className="app-header"><div className="header-left"><button className="mobile-menu" onClick={() => { if (window.matchMedia('(max-width: 680px)').matches) setMobileMenu(true); else setSidebarCollapsed((value) => !value) }} aria-label="Buka atau ciutkan navigasi" aria-expanded={window.matchMedia('(max-width: 680px)').matches ? mobileMenu : !sidebarCollapsed}><Menu size={19} /></button><strong>{pageTitle}</strong></div><div className="header-user"><div className="user-avatar">{(user.nama || 'U').slice(0, 1).toUpperCase()}</div><span><b>{user.nama}</b><small>{roleLabel[role] || role} · {user.nim_nip}</small></span><button className="logout-button" disabled={busy} onClick={signOut} title="Keluar"><LogOut size={17} /></button></div></header>
       <section className="page-area">
         {error && <Notice kind="error">{error}</Notice>}{notice && <Notice kind="success">{notice}</Notice>}{loading && <Notice>Memuat data dari layanan…</Notice>}
         {page === 'Ringkasan' && <>
-          <div className="welcome-block"><div><p className="eyebrow">PORTAL LAYANAN NONAKADEMIK</p><h1>Selamat datang, {user.nama?.split(' ')[0]}.</h1><p className="subtle">Akses layanan kampus dan pantau informasi sesuai peran akun Anda.</p></div>{role === 'MHS' && <button className="primary-btn" onClick={() => openPage('Pengaduan') }><Plus size={17} /> Buat pengaduan</button>}</div>
-          <div className="stat-grid"><article className="stat"><span>Pengaduan</span><b>{complaints.length}</b><small>{role === 'MHS' ? 'Laporan Anda' : 'Dalam antrean layanan'}</small></article><article className="stat"><span>Barang terdaftar</span><b>{items.length}</b><small>Informasi Lost & Found</small></article><article className="stat"><span>Belum dibaca</span><b>{unread}</b><small>Notifikasi layanan</small></article></div>
-          <section className="panel"><div className="panel-title"><div><h2>Pengaduan terbaru</h2><p>Data langsung dari layanan pengaduan.</p></div><button className="text-button" onClick={() => openPage('Pengaduan')}>Buka pengaduan</button></div><ComplaintTable rows={complaints.slice(0, 5)} onSelect={openTicket} empty="Belum ada pengaduan." /></section>
-          {role === 'MHS' && <div className="quick-actions"><button onClick={() => openPage('Lost & Found')}><PackageSearch /> <span><b>Lost & Found</b><small>Cari barang atau buat laporan</small></span></button><button onClick={() => openPage('Direktori')}><MapPin /> <span><b>Direktori kampus</b><small>Fasilitas dan unit layanan</small></span></button></div>}
+          <div className="welcome-block"><div><p className="eyebrow">PORTAL LAYANAN NONAKADEMIK</p><h1>Selamat datang, {user.nama?.split(' ')[0]}.</h1><p className="subtle">Akses layanan kampus dan pantau informasi sesuai peran akun Anda.</p></div>{isCampusUser && <button className="primary-btn" onClick={() => openPage('Pengaduan')}><Plus size={17} /> Buat pengaduan</button>}</div>
+          <div className={`stat-grid metrics-${role.toLowerCase()}`}>
+            <article className="stat"><div className="stat-icon"><ClipboardList size={18} aria-hidden="true" /></div><div className="stat-copy"><span>{isCampusUser ? 'Pengaduan saya' : 'Antrean pengaduan'}</span><b>{complaints.length}</b><small>{isCampusUser ? 'Laporan yang Anda kirim' : 'Laporan yang dapat ditangani'}</small></div></article>
+            {['MHS', 'DSN', 'ADM'].includes(role) && <article className="stat"><div className="stat-icon"><PackageSearch size={18} aria-hidden="true" /></div><div className="stat-copy"><span>Barang terdaftar</span><b>{items.length}</b><small>Data Lost & Found dimuat</small></div></article>}
+            <article className="stat"><div className="stat-icon"><Bell size={18} aria-hidden="true" /></div><div className="stat-copy"><span>Belum dibaca</span><b>{unread}</b><small>Notifikasi layanan</small></div></article>
+          </div>
+          <div className="dashboard-lower"><section className="panel dashboard-activity"><div className="panel-title"><div><h2>{isCampusUser ? 'Aktivitas pengaduan terbaru' : 'Antrean pengaduan terbaru'}</h2><p>{isCampusUser ? 'Laporan yang Anda kirim.' : 'Data dari layanan pengaduan kampus.'}</p></div><button className="text-button" onClick={() => openPage('Pengaduan')}>Lihat semua</button></div><ComplaintTable rows={complaints.slice(0, 5)} onSelect={openTicket} empty="Belum ada pengaduan." /></section><section className="panel dashboard-notifications"><div className="panel-title"><div><h2>Notifikasi</h2><p>{unread ? `${unread} belum dibaca` : 'Semua sudah dibaca'}</p></div><button className="text-button" onClick={() => openPage('Notifikasi')}>Lihat semua</button></div><div className="notification-list compact-notifications">{notifications.slice(0, 4).map((entry) => <article key={entry.id} className={`notification-row ${entry.is_read ? '' : 'unread'}`}><div className="notification-icon"><Bell size={17} /></div><div><b>{entry.judul}</b><p>{entry.pesan}</p><small>{dateLabel(entry.created_at)}</small></div>{!entry.is_read && <button className="secondary-btn" disabled={busy} onClick={() => runAction(() => api.patch(`/notifications/${entry.id}/read`), 'Notifikasi ditandai dibaca.')}>Tandai dibaca</button>}</article>)}{notifications.length === 0 && <Empty text="Belum ada notifikasi." />}</div></section></div>
         </>}
 
         {page === 'Pengaduan' && !selectedTicket && <>
-          <PageHeading title={role === 'MHS' ? 'Pengaduan saya' : 'Pengelolaan pengaduan'} description="Lihat status, detail, dan riwayat laporan." action={role === 'MHS' && <button className="primary-btn" onClick={() => openPage('Buat Pengaduan')}><Plus size={16} /> Buat pengaduan</button>} />
+          <PageHeading title={isCampusUser ? 'Pengaduan saya' : 'Pengelolaan pengaduan'} description="Lihat status, detail, dan riwayat laporan." action={isCampusUser && <button className="primary-btn" onClick={() => openPage('Buat Pengaduan')}><Plus size={16} /> Buat pengaduan</button>} />
           {role === 'MHS' && <form className="tracking-form" onSubmit={trackTicket}><input aria-label="Kode pelacakan" value={trackCode} onChange={(event) => setTrackCode(event.target.value)} placeholder="Masukkan kode pelacakan tiket" required /><button className="secondary-btn" disabled={busy}>Lacak tiket</button></form>}
           {tracking && <section className="panel tracking-result"><b>{tracking.ticket_no} · {tracking.status}</b><span>Dibuat {dateLabel(tracking.created_at)}</span><ol>{tracking.history?.map((entry, index) => <li key={`${entry.status}-${index}`}>{entry.status} <small>{dateLabel(entry.occurred_at)}</small></li>)}</ol></section>}
           {role === 'ADM' && <CategoryManagement categories={categories} units={units} busy={busy} create={(body) => runAction(() => api.post('/complaints/categories', body), 'Kategori pengaduan dibuat.', () => loadPage('Pengaduan', user))} remove={(id) => runAction(() => api.delete(`/complaints/categories/${id}`), 'Kategori dihapus.', () => loadPage('Pengaduan', user))} />}
-          <section className="panel"><div className="panel-title"><div><h2>{role === 'MHS' ? 'Laporan Anda' : 'Antrean laporan'}</h2><p>{complaints.length} laporan dimuat</p></div><SearchInput value={search} onChange={setSearch} placeholder="Cari tiket…" /></div><ComplaintTable rows={visibleComplaints} onSelect={openTicket} empty="Belum ada data laporan." /></section>
+          <section className="panel complaint-index"><div className="panel-title"><div><h2>{isCampusUser ? 'Laporan Anda' : 'Antrean laporan'}</h2><p>{filteredComplaints.length} dari {complaints.length} laporan</p></div></div>
+            <div className="complaint-status-tabs" role="tablist" aria-label="Filter status pengaduan">{complaintStatusOptions.map((status) => <button type="button" role="tab" aria-selected={complaintStatusFilter === status} className={complaintStatusFilter === status ? 'active' : ''} key={status} onClick={() => setComplaintStatusFilter(status)}>{status}<b>{status === 'Semua' ? complaints.length : complaints.filter((row) => row.status === status).length}</b></button>)}</div>
+            <div className="complaint-filters"><label className="select-filter"><span>Kategori</span><select value={complaintCategoryFilter} onChange={(event) => setComplaintCategoryFilter(event.target.value)}><option value="">Semua kategori</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.nama}</option>)}</select></label><SearchInput value={search} onChange={setSearch} placeholder="Cari nomor tiket atau judul…" /></div>
+            <ComplaintTable rows={filteredComplaints} onSelect={openTicket} empty="Tidak ada laporan yang sesuai dengan filter." /></section>
         </>}
 
-        {page === 'Buat Pengaduan' && <><PageHeading title="Buat pengaduan" description="Lengkapi informasi kejadian. Data dikirim ke layanan pengaduan." /><form className="panel data-form" onSubmit={submitComplaint}><Field label="Kategori" required><select name="category_id" required defaultValue=""><option value="" disabled>Pilih kategori</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.nama}</option>)}</select></Field><Field label="Judul laporan" required><input name="judul" required maxLength="200" /></Field><div className="field-row"><Field label="Gedung" required><input name="gedung" required maxLength="120" /></Field><Field label="Ruangan"><input name="ruangan" maxLength="120" /></Field></div><Field label="Prioritas" required><select name="prioritas" defaultValue="Normal"><option>Rendah</option><option>Normal</option><option>Tinggi</option><option>Darurat</option></select></Field><Field label="Deskripsi" required><textarea name="deskripsi" required minLength="1" maxLength="10000" rows="5" /></Field><Field label="Foto pendukung (JPEG/PNG, maks. 5 MB)"><input type="file" accept="image/jpeg,image/png" onChange={(event) => setComplaintPhoto(fileFrom(event))} /></Field><div className="form-buttons"><button type="button" className="secondary-btn" onClick={() => openPage('Pengaduan')}>Batal</button><button className="primary-btn" disabled={busy || categories.length === 0}>{busy ? 'Mengirim…' : 'Kirim pengaduan'}</button></div></form></>}
+        {page === 'Buat Pengaduan' && isCampusUser && <><PageHeading title="Buat pengaduan" description="Lengkapi informasi kejadian. Data dikirim ke layanan pengaduan." /><form className="panel data-form" onSubmit={submitComplaint}><Field label="Kategori" required><select name="category_id" required defaultValue=""><option value="" disabled>Pilih kategori</option>{categories.map((category) => <option key={category.id} value={category.id}>{category.nama}</option>)}</select></Field><Field label="Judul laporan" required><input name="judul" required maxLength="200" /></Field><div className="field-row"><Field label="Gedung" required><input name="gedung" required maxLength="120" /></Field><Field label="Ruangan"><input name="ruangan" maxLength="120" /></Field></div><Field label="Prioritas" required><select name="prioritas" defaultValue="Normal"><option>Rendah</option><option>Normal</option><option>Tinggi</option><option>Darurat</option></select></Field><Field label="Deskripsi" required><textarea name="deskripsi" required minLength="1" maxLength="10000" rows="5" /></Field><Field label="Foto pendukung (JPEG/PNG, maks. 5 MB)"><input type="file" accept="image/jpeg,image/png" onChange={(event) => setComplaintPhoto(fileFrom(event))} /></Field><div className="form-buttons"><button type="button" className="secondary-btn" onClick={() => openPage('Pengaduan')}>Batal</button><button className="primary-btn" disabled={busy || categories.length === 0}>{busy ? 'Mengirim…' : 'Kirim pengaduan'}</button></div></form></>}
 
-        {page === 'Pengaduan' && selectedTicket && <><button className="back-button" onClick={() => setSelectedTicket(null)}><ArrowLeft size={16} /> Kembali ke daftar</button><PageHeading title={selectedTicket.ticket_no} description={selectedTicket.judul} /><section className="panel detail-panel"><dl><dt>Status</dt><dd><Status value={selectedTicket.status} /></dd><dt>Lokasi</dt><dd>{selectedTicket.gedung}{selectedTicket.ruangan ? ` · ${selectedTicket.ruangan}` : ''}</dd><dt>Kategori</dt><dd>{categories.find((row) => row.id === selectedTicket.category_id)?.nama || selectedTicket.category_id}</dd><dt>Prioritas</dt><dd>{selectedTicket.prioritas}</dd>{role !== 'MHS' && <><dt>Unit tujuan</dt><dd>{selectedTicket.assigned_unit_nama || (selectedTicket.assigned_unit_id ? `Unit ${selectedTicket.assigned_unit_id}` : 'Belum ditentukan')}</dd><dt>Petugas</dt><dd>{selectedTicket.assigned_officer_nama || (selectedTicket.assigned_officer_id ? selectedTicket.assigned_officer_id : 'Belum ditugaskan')}</dd></>}<dt>Dibuat</dt><dd>{dateLabel(selectedTicket.created_at)}</dd><dt>Deskripsi</dt><dd>{selectedTicket.deskripsi}</dd></dl><h3>Riwayat status</h3><ol className="history-list">{ticketHistory.map((event) => <li key={event.id}><b>{event.status_baru}</b><small>{dateLabel(event.created_at)}{event.catatan ? ` · ${event.catatan}` : ''}</small></li>)}</ol></section>
-          {role === 'MHS' && selectedTicket.status === 'Data Tambahan' && <form className="inline-form" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); runAction(() => api.patch(`/complaints/${selectedTicket.id}/additional-data`, { deskripsi: form.get('deskripsi') }), 'Informasi tambahan terkirim.', async () => openTicket(selectedTicket)) }}><input name="deskripsi" required maxLength="10000" placeholder="Lengkapi informasi yang diminta petugas" /><button className="primary-btn" disabled={busy}>Kirim informasi</button></form>}
+        {page === 'Pengaduan' && selectedTicket && <><button className="back-button" onClick={() => setSelectedTicket(null)}><ArrowLeft size={16} /> Kembali ke daftar</button><PageHeading title={selectedTicket.ticket_no} description={selectedTicket.judul} /><div className="ticket-detail-layout"><section className="panel ticket-overview"><div className="ticket-status-overview"><div><span className="eyebrow">STATUS LAPORAN</span><Status value={selectedTicket.status} /></div><div><span className="eyebrow">PRIORITAS</span><b>{selectedTicket.prioritas}</b></div><div><span className="eyebrow">DIBUAT</span><b>{dateLabel(selectedTicket.created_at)}</b></div></div><h2>Informasi laporan</h2><dl className="ticket-meta"><dt>Lokasi</dt><dd>{selectedTicket.gedung}{selectedTicket.ruangan ? ` · ${selectedTicket.ruangan}` : ''}</dd><dt>Kategori</dt><dd>{categories.find((row) => row.id === selectedTicket.category_id)?.nama || selectedTicket.category_id}</dd>{!isCampusUser && <><dt>Unit tujuan</dt><dd>{selectedTicket.assigned_unit_nama || (selectedTicket.assigned_unit_id ? `Unit ${selectedTicket.assigned_unit_id}` : 'Belum ditentukan')}</dd><dt>Petugas</dt><dd>{selectedTicket.assigned_officer_nama || (selectedTicket.assigned_officer_id ? selectedTicket.assigned_officer_id : 'Belum ditugaskan')}</dd></>}<dt>Deskripsi</dt><dd>{selectedTicket.deskripsi}</dd></dl></section><aside className="panel ticket-timeline"><div className="panel-title"><div><h2>Riwayat penanganan</h2><p>Perkembangan status laporan</p></div></div><ol className="history-list">{ticketHistory.map((event) => <li key={event.id}><b>{event.status_baru}</b><small>{dateLabel(event.created_at)}{event.catatan ? ` · ${event.catatan}` : ''}</small></li>)}</ol>{ticketHistory.length === 0 && <Empty text="Belum ada riwayat status." />}</aside></div>
+          {isCampusUser && selectedTicket.status === 'Data Tambahan' && <form className="inline-form" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); runAction(() => api.patch(`/complaints/${selectedTicket.id}/additional-data`, { deskripsi: form.get('deskripsi') }), 'Informasi tambahan terkirim.', async () => openTicket(selectedTicket)) }}><input name="deskripsi" required maxLength="10000" placeholder="Lengkapi informasi yang diminta petugas" /><button className="primary-btn" disabled={busy}>Kirim informasi</button></form>}
           {role === 'ADM' && selectedTicket.status === 'Diverifikasi' && <form key={selectedTicket.id} className="inline-form" onSubmit={(event) => { event.preventDefault(); runAction(() => api.patch(`/complaints/${selectedTicket.id}/assignment`, { assigned_unit_id: selectedTicket.assigned_unit_id, assigned_officer_id: assignmentOfficerId }), 'Petugas berhasil ditugaskan.', async () => openTicket(selectedTicket)) }}><Field label="Petugas unit tujuan" required><select value={assignmentOfficerId} onChange={(event) => setAssignmentOfficerId(event.target.value)} required><option value="" disabled>Pilih petugas aktif</option>{assignableOfficers.map((officer) => <option key={officer.id} value={officer.id}>{officer.nama} · {officer.nim_nip}</option>)}</select></Field><button className="primary-btn" disabled={busy || !selectedTicket.assigned_unit_id || assignableOfficers.length === 0}>{busy ? 'Menyimpan…' : 'Tugaskan petugas'}</button>{assignableOfficers.length === 0 && <small>Belum ada akun PTG aktif pada unit tujuan.</small>}</form>}
           {['PTG', 'ADM'].includes(role) && (ticketTransitions[selectedTicket.status] || []).length > 0 && <form className="inline-form" onSubmit={(event) => { event.preventDefault(); const form = new FormData(event.currentTarget); runAction(() => api.patch(`/complaints/${selectedTicket.id}/status`, { status: form.get('status'), catatan: form.get('catatan') || null }), 'Status pengaduan diperbarui.', async () => openTicket(selectedTicket)) }}><select name="status" defaultValue="">{(ticketTransitions[selectedTicket.status] || []).map((state) => <option key={state}>{state}</option>)}</select><input name="catatan" placeholder="Catatan tindak lanjut (opsional)" /><button className="primary-btn" disabled={busy}>Simpan status</button></form>}</>}
 
         {page === 'Lost & Found' && <>
-          <PageHeading title="Lost & Found" description={role === 'PTG' ? 'Antrean penitipan dan pengambilan barang yang ditugaskan kepada Anda.' : 'Cari laporan barang dan kelola klaim di lingkungan kampus.'} />
-          {role === 'MHS' && <form className="panel data-form compact" onSubmit={submitItem}>
+          <PageHeading title="Lost & Found" description={role === 'PTG' ? 'Antrean penitipan dan pengambilan barang yang ditugaskan kepada Anda.' : 'Cari laporan barang dan kelola klaim di lingkungan kampus.'} action={isCampusUser && <button type="button" className="primary-btn" onClick={() => setReportItemOpen((value) => !value)}><Plus size={15} /> {reportItemOpen ? 'Tutup formulir' : 'Laporkan barang'}</button>} />
+          {isCampusUser && reportItemOpen && <form className="panel data-form compact item-report-form" onSubmit={submitItem}>
             <h2>Buat laporan barang</h2>
             <div className="field-row"><Field label="Jenis laporan" required><select name="type" value={reportType} onChange={(event) => setReportType(event.target.value)}><option value="HILANG">Barang hilang</option><option value="TEMUAN">Barang ditemukan</option></select></Field><Field label="Kategori" required><input name="kategori" required maxLength="120" /></Field></div>
             <div className="field-row"><Field label="Nama barang" required><input name="nama_barang" required maxLength="200" /></Field><Field label="Tanggal kejadian" required><input name="tanggal_kejadian" type="date" required /></Field></div>
@@ -331,8 +344,9 @@ function App() {
             <section className="panel"><h2>Tugas barang siap diambil</h2><PickupTaskList tasks={lostFoundTasks.pickups}/></section>
             <section className="panel"><h2>Validasi tiket pengambilan</h2><PickupTicketForm busy={busy} ticket={validatedPickupTicket} validate={(code) => runAction(async () => { const payload = ticketValidationPayload(code); const { data } = await api.post('/lost-found/claims/validate-ticket', payload); setValidatedPickupTicket({ ...data, ticket_code: payload.ticket_code }) }, 'Tiket aktif. Cocokkan identitas pemilik sebelum serah terima.')} handover={() => runAction(() => api.post('/lost-found/claims/confirm-handover', ticketHandoverPayload(validatedPickupTicket.ticket_code)), 'Serah terima selesai; tiket tidak dapat digunakan kembali.', () => { setValidatedPickupTicket(null); return loadPage('Lost & Found', user) })}/></section>
           </>}
-          {['MHS','ADM'].includes(role) && <section className="panel"><div className="panel-title"><div><h2>{role === 'ADM' ? 'Antrean klaim' : 'Klaim saya'}</h2><p>{role === 'ADM' ? 'Tinjau pesan, minta informasi, tolak dengan alasan, atau setujui dan terbitkan tiket.' : 'Status klaim, percakapan dengan ADM, dan tiket pengambilan.'}</p></div></div><ClaimList claims={claims} busy={busy} canManage={role === 'ADM'} officers={lostFoundOfficers} sendMessage={(id, message) => runAction(() => api.post(`/lost-found/claims/${id}/messages`, { message }), 'Pesan klaim terkirim.')} decide={(id, body) => runAction(() => api.patch(`/lost-found/claims/${id}/decision`, body), 'Keputusan klaim tersimpan.')} /></section>}
-          {role !== 'PTG' && <section className="panel"><div className="panel-title"><div><h2>Daftar barang</h2><p>Informasi barang dan status penitipan aktual.</p></div><SearchInput value={search} onChange={setSearch} placeholder="Cari nama/kategori/lokasi" /></div><ItemGrid rows={visibleItems} canClaim={role === 'MHS'} myItemIds={myItemIds} activeClaimItemIds={activeClaimItemIds} busy={busy} onDetail={setSelectedItem} onClaim={setClaimItem} /></section>}
+          {isCampusUser && <ItemCatalog rows={visibleItems} search={search} setSearch={setSearch} canClaim myItemIds={myItemIds} activeClaimItemIds={activeClaimItemIds} canViewPhotos={false} onDetail={setSelectedItem} onClaim={setClaimItem} />}
+          {['MHS','DSN','ADM'].includes(role) && <section className="panel"><div className="panel-title"><div><h2>{role === 'ADM' ? 'Antrean klaim' : 'Klaim saya'}</h2><p>{role === 'ADM' ? 'Tinjau pesan, minta informasi, tolak dengan alasan, atau setujui dan terbitkan tiket.' : 'Status klaim, percakapan dengan ADM, dan tiket pengambilan.'}</p></div></div><ClaimList claims={claims} busy={busy} canManage={role === 'ADM'} officers={lostFoundOfficers} sendMessage={(id, message) => runAction(() => api.post(`/lost-found/claims/${id}/messages`, { message }), 'Pesan klaim terkirim.')} decide={(id, body) => runAction(() => api.patch(`/lost-found/claims/${id}/decision`, body), 'Keputusan klaim tersimpan.')} /></section>}
+          {role === 'ADM' && <ItemCatalog rows={visibleItems} search={search} setSearch={setSearch} myItemIds={myItemIds} activeClaimItemIds={activeClaimItemIds} canViewPhotos onDetail={setSelectedItem} onClaim={setClaimItem} />}
         </>}
 
         {page === 'Direktori' && <>
@@ -357,9 +371,9 @@ function App() {
 
         {page === 'Notifikasi' && <><PageHeading title="Notifikasi" description="Pemberitahuan terkait laporan dan layanan Anda." /><section className="panel notification-list">{notifications.map((entry) => <article key={entry.id} className={`notification-row ${entry.is_read ? '' : 'unread'}`}><div className="notification-icon"><Bell size={17} /></div><div><b>{entry.judul}</b><p>{entry.pesan}</p><small>{dateLabel(entry.created_at)}</small></div>{!entry.is_read && <button className="secondary-btn" disabled={busy} onClick={() => runAction(() => api.patch(`/notifications/${entry.id}/read`), 'Notifikasi ditandai dibaca.')}>Tandai dibaca</button>}</article>)}{!loading && notifications.length === 0 && <Empty text="Belum ada notifikasi." />}</section></>}
 
-        {page === 'Pengguna' && <><PageHeading title="Pengelolaan pengguna" description="Ubah peran, unit layanan, dan status akun sesuai kewenangan administrator." /><section className="panel"><UserTable users={users} units={units} busy={busy} update={(id, fields) => runAction(() => api.patch(`/auth/admin/users/${id}/${fields.role ? 'role' : fields.unit_id !== undefined ? 'unit' : 'status'}`, fields), 'Data pengguna diperbarui.')} /></section></>}
+        {page === 'Pengguna' && <><PageHeading title="Pengelolaan pengguna" description="Ubah peran, unit layanan, dan status akun sesuai kewenangan administrator." /><section className="panel user-management-panel"><div className="panel-title"><div><h2>Daftar akun</h2><p>{users.length} akun dimuat · Perubahan mengikuti kewenangan administrator.</p></div></div><UserTable users={users} units={units} busy={busy} update={(id, fields) => runAction(() => api.patch(`/auth/admin/users/${id}/${fields.role ? 'role' : fields.unit_id !== undefined ? 'unit' : 'status'}`, fields), 'Data pengguna diperbarui.')} /></section></>}
 
-        {page === 'Profil' && <><PageHeading title="Profil akun" description="Perbarui informasi profil Anda." /><form className="panel data-form compact" onSubmit={(event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget)); runAction(async () => { const { data } = await api.patch('/auth/profile', body); setUser(data) }, 'Profil berhasil diperbarui.') }}><Field label="NIM / NIP"><input value={user.nim_nip || ''} disabled /></Field><Field label="Nama lengkap" required><input name="nama" defaultValue={user.nama || ''} required maxLength="160" /></Field><Field label="Email" required><input name="email" type="email" defaultValue={user.email || ''} required maxLength="254" /></Field><Field label="Peran"><input value={`${roleLabel[role] || role}${user.unit_id ? ` · Unit ${user.unit_id}` : ''}`} disabled /></Field><button className="primary-btn" disabled={busy}>Simpan profil</button></form></>}
+        {page === 'Profil' && <><PageHeading title="Profil akun" description="Perbarui informasi profil Anda." /><div className="profile-layout"><section className="panel profile-summary"><div className="profile-identity"><div className="profile-avatar">{(user.nama || 'U').slice(0, 1).toUpperCase()}</div><h2>{user.nama}</h2><span className="profile-role">{roleLabel[role] || role}</span><div className="profile-id"><span>NIM / NIP</span><b>{user.nim_nip || '—'}</b></div>{user.unit_id && <div className="profile-id"><span>Unit</span><b>{user.unit_id}</b></div>}</div></section><form className="panel data-form compact profile-form" onSubmit={(event) => { event.preventDefault(); const body = Object.fromEntries(new FormData(event.currentTarget)); runAction(async () => { const { data } = await api.patch('/auth/profile', body); setUser(data) }, 'Profil berhasil diperbarui.') }}><h2>Informasi akun</h2><Field label="NIM / NIP"><input value={user.nim_nip || ''} disabled /></Field><Field label="Nama lengkap" required><input name="nama" defaultValue={user.nama || ''} required maxLength="160" /></Field><Field label="Email" required><input name="email" type="email" defaultValue={user.email || ''} required maxLength="254" /></Field><Field label="Peran"><input value={`${roleLabel[role] || role}${user.unit_id ? ` · Unit ${user.unit_id}` : ''}`} disabled /></Field><div className="form-buttons"><button className="primary-btn" disabled={busy}>Simpan profil</button></div></form></div></>}
       </section>
     </main>
     {selectedItem && <ItemDetail item={selectedItem} role={role} isReporter={myItemIds.includes(selectedItem.id)} hasActiveClaim={activeClaimItemIds.includes(selectedItem.id)} close={() => setSelectedItem(null)} onClaim={(item) => { setSelectedItem(null); setClaimItem(item) }} />}
@@ -388,16 +402,21 @@ function ComplaintTable({ rows, onSelect, empty }) {
   return <div className="responsive-table"><table><thead><tr><th>Nomor tiket</th><th>Judul</th><th>Lokasi</th><th>Tanggal</th><th>Status</th><th /></tr></thead><tbody>{rows.map((row) => <tr key={row.id}><td>{row.ticket_no}</td><td>{row.judul}</td><td>{row.gedung}{row.ruangan ? ` · ${row.ruangan}` : ''}</td><td>{shortDate(row.created_at)}</td><td><Status value={row.status} /></td><td><button type="button" className="text-button" onClick={() => onSelect(row)}>Detail</button></td></tr>)}</tbody></table></div>
 }
 
-function ItemGrid({ rows, canClaim, myItemIds, activeClaimItemIds, onDetail, onClaim }) {
+function ItemCatalog({ rows, search, setSearch, canClaim = false, canViewPhotos = false, myItemIds, activeClaimItemIds, onDetail, onClaim }) {
+  return <section className="panel lost-found-catalog"><div className="panel-title"><div><h2>Daftar barang</h2><p>{rows.length} barang · Informasi barang dan status penitipan aktual.</p></div><SearchInput value={search} onChange={setSearch} placeholder="Cari nama, kategori, atau lokasi…" /></div><ItemGrid rows={rows} canClaim={canClaim} canViewPhotos={canViewPhotos} myItemIds={myItemIds} activeClaimItemIds={activeClaimItemIds} onDetail={onDetail} onClaim={onClaim} /></section>
+}
+
+function ItemGrid({ rows, canClaim, canViewPhotos, myItemIds, activeClaimItemIds, onDetail, onClaim }) {
   if (!rows.length) return <Empty text="Belum ada laporan barang." />
   return <div className="item-grid">{rows.map((item) => {
     const reason = claimUnavailableReason(item, myItemIds.includes(item.id), activeClaimItemIds.includes(item.id))
     return <article className="item-card" key={item.id}>
+      <ItemThumbnail item={item} canView={canViewPhotos || myItemIds.includes(item.id)} />
       <div className="item-card-head"><PackageSearch size={20} /><Status value={item.status} /></div>
       <p className="eyebrow">{item.type === 'HILANG' ? 'BARANG HILANG' : 'BARANG TEMUAN'}</p>
       <h3>{item.nama_barang}</h3>
       <p>{item.deskripsi}</p>
-      <small>{item.kategori} ? {item.lokasi} ? {shortDate(item.tanggal_kejadian)}</small>
+      <small>{item.kategori} · {item.lokasi} · {shortDate(item.tanggal_kejadian)}</small>
       <div className="item-card-foot">
         <span>{item.item_no}</span>
         <button type="button" className="text-button" onClick={() => onDetail(item)}>Detail</button>
@@ -405,6 +424,28 @@ function ItemGrid({ rows, canClaim, myItemIds, activeClaimItemIds, onDetail, onC
       </div>
     </article>
   })}</div>
+}
+
+function ItemThumbnail({ item, canView }) {
+  const [node, setNode] = useState(null)
+  const [photo, setPhoto] = useState('')
+  useEffect(() => {
+    if (!canView || !node || typeof IntersectionObserver === 'undefined') return
+    let active = true
+    let objectUrl = ''
+    const observer = new IntersectionObserver((entries) => {
+      if (!entries.some((entry) => entry.isIntersecting)) return
+      observer.disconnect()
+      api.get(`/lost-found/items/${item.id}/photo`, { responseType: 'blob' }).then(({ data }) => {
+        if (!active) return
+        objectUrl = URL.createObjectURL(data)
+        setPhoto(objectUrl)
+      }).catch(() => {})
+    }, { rootMargin: '120px' })
+    observer.observe(node)
+    return () => { active = false; observer.disconnect(); if (objectUrl) URL.revokeObjectURL(objectUrl) }
+  }, [canView, item.id, node])
+  return <div className="item-thumbnail" ref={setNode}>{photo ? <img src={photo} alt={`Foto ${item.nama_barang}`} loading="lazy" /> : <PackageSearch size={27} aria-hidden="true" />}</div>
 }
 
 function ItemDetail({ item, role, isReporter, hasActiveClaim, close, onClaim }) {
@@ -418,7 +459,7 @@ function ItemDetail({ item, role, isReporter, hasActiveClaim, close, onClaim }) 
       try {
         const { data } = await api.get(`/lost-found/items/${item.id}`)
         if (active) setDetail(data)
-        if (['MHS', 'ADM'].includes(role)) {
+        if (['MHS', 'DSN', 'ADM'].includes(role)) {
           const results = await Promise.allSettled([api.get(`/lost-found/items/${item.id}/history`), api.get(`/lost-found/items/${item.id}/photo`, { responseType: 'blob' })])
           if (!active) return
           if (results[0].status === 'fulfilled') setHistory(results[0].value.data)
@@ -453,16 +494,16 @@ function ItemDetail({ item, role, isReporter, hasActiveClaim, close, onClaim }) 
       </dl>
       {photo && <img className="item-detail-photo" src={photo} alt={`Foto ${detail.nama_barang}`} />}
       <h3>Riwayat status</h3>
-      {history.length ? <ol className="history-list">{history.map((entry) => <li key={entry.id}><b>{entry.status_baru}</b><small>{dateLabel(entry.created_at)}{entry.catatan ? ` ? ${entry.catatan}` : ''}</small></li>)}</ol> : <p className="subtle">Riwayat privat tersedia bagi pelapor dan administrator.</p>}
-      {role === 'MHS' && (claimReason ? <Notice>{claimReason}</Notice> : <button type="button" className="primary-btn" onClick={() => onClaim(detail)}>Ajukan Klaim</button>)}
+      {history.length ? <ol className="history-list item-history-list">{history.map((entry) => <li key={entry.id}><b>{entry.status_baru}</b><small>{dateLabel(entry.created_at)}{entry.catatan ? ` · ${entry.catatan}` : ''}</small></li>)}</ol> : <p className="subtle">Riwayat privat tersedia bagi pelapor dan administrator.</p>}
+      {['MHS', 'DSN'].includes(role) && (claimReason ? <Notice>{claimReason}</Notice> : <button type="button" className="primary-btn" onClick={() => onClaim(detail)}>Ajukan Klaim</button>)}
     </section>
   </div>
 }
 
 function ClaimList({ claims, busy, canManage, officers, sendMessage, decide }) {
   if (!claims.length) return <Empty text="Belum ada klaim." />
-  return <div className="claim-list">{claims.map((claim) => <article key={claim.id}>
-    <div><b>{claim.claim_no || `Klaim ${claim.id.slice(0, 8)}`}</b><p>{claim.deskripsi_bukti}</p><small>{claim.nama_barang || claim.item_no || 'Barang terkait'}{claim.item_no ? ` · ${claim.item_no}` : ''}{canManage && claim.claimant_nama ? ` · pemohon ${claim.claimant_nama}` : ''}</small><Status value={claim.status} />
+  return <div className="claim-list">{claims.map((claim) => <article className="claim-record" key={claim.id}>
+    <div className="claim-summary"><b>{claim.claim_no || `Klaim ${claim.id.slice(0, 8)}`}</b><p>{claim.deskripsi_bukti}</p><small>{claim.nama_barang || claim.item_no || 'Barang terkait'}{claim.item_no ? ` · ${claim.item_no}` : ''}{canManage && claim.claimant_nama ? ` · pemohon ${claim.claimant_nama}` : ''}</small><Status value={claim.status} />
       {claim.rejection_reason && <Notice kind="error">Alasan penolakan: {claim.rejection_reason}</Notice>}
       {claim.status === 'Siap Diambil' && <div className="ticket-card"><b>Tiket pengambilan</b><p>Pemilik: {claim.claimant_nama || 'Akun Anda'}{claim.claimant_nim_nip ? ` · ${claim.claimant_nim_nip}` : ''}</p><p>Barang: {claim.nama_barang || 'Barang terkait'} · {claim.item_no}</p><p>Lokasi: {claim.pickup_location}</p><p>Petugas: {claim.pickup_officer_nama || 'Petugas terkait'}</p>{claim.ticket_code && <code>{claim.ticket_code}</code>}<small>Kode berlaku sekali. Tunjukkan kepada petugas yang ditugaskan.</small></div>}
       {claim.bukti_available && <ClaimEvidence claimId={claim.id} />}
@@ -482,7 +523,7 @@ function ClaimConversation({ claim, canManage, busy, sendMessage }) {
     const success = await sendMessage(claim.id, text)
     if (success) { form.reset(); await load() }
   }
-  return <section className="claim-conversation"><h4>Percakapan MHS–ADM</h4>{messages.map((message) => <div className={`claim-message ${message.author_role === 'ADM' ? 'staff' : ''}`} key={message.id}><b>{message.author_name}</b><small>{dateLabel(message.created_at)}</small><p>{message.message}</p></div>)}{error && <Notice kind="error">{error}</Notice>}<form className="inline-form" onSubmit={submit}><input name="message" maxLength="10000" required placeholder={canManage ? 'Balas atau minta informasi kepada pemohon' : 'Balas pesan administrator'} /><button className="secondary-btn" disabled={busy}>Kirim pesan</button></form></section>
+  return <section className="claim-conversation"><h4>Percakapan pemohon-ADM</h4>{messages.map((message) => <div className={`claim-message ${message.author_role === 'ADM' ? 'staff' : ''}`} key={message.id}><b>{message.author_name}</b><small>{dateLabel(message.created_at)}</small><p>{message.message}</p></div>)}{error && <Notice kind="error">{error}</Notice>}<form className="inline-form" onSubmit={submit}><input name="message" maxLength="10000" required placeholder={canManage ? 'Balas atau minta informasi kepada pemohon' : 'Balas pesan administrator'} /><button className="secondary-btn" disabled={busy}>Kirim pesan</button></form></section>
 }
 
 function ClaimDecisionForm({ claim, officers, busy, decide }) {
@@ -492,7 +533,7 @@ function ClaimDecisionForm({ claim, officers, busy, decide }) {
   const submit = (decision) => decide(claim.id, decision === 'VERIFIED'
     ? { decision, pickup_location: pickupLocation, pickup_officer_id: officerId }
     : { decision, catatan: reason })
-  return <section className="claim-actions">
+  return <section className="claim-actions" aria-label={`Keputusan klaim ${claim.claim_no || claim.id.slice(0, 8)}`}>
     <Field label="Lokasi pengambilan untuk pemilik"><input value={pickupLocation} onChange={(event) => setPickupLocation(event.target.value)} maxLength="240" placeholder="Contoh: Pos keamanan gerbang utama" /></Field>
     <Field label="Petugas penanggung jawab"><select value={officerId} onChange={(event) => setOfficerId(event.target.value)}><option value="">Pilih PTG aktif</option>{officers.map((officer) => <option key={officer.id} value={officer.id}>{officer.nama} · {officer.nim_nip}</option>)}</select></Field>
     <button className="primary-btn" disabled={busy || !pickupLocation.trim() || !officerId || officers.length === 0} onClick={() => submit('VERIFIED')}>Setujui & terbitkan tiket</button>
@@ -510,13 +551,26 @@ function CustodyTaskList({ tasks, busy, confirm }) {
 
 function CustodyTask({ task, busy, confirm }) {
   const submit = (event) => { event.preventDefault(); const form = new FormData(event.currentTarget); confirm(task.id, { storage_location: form.get('storage_location'), catatan: form.get('catatan') || null }) }
-  return <article><div><b>{task.item_no} · {task.nama_barang}</b><p>{task.kategori} · {task.lokasi}</p><Status value={task.status} /><p>{task.custody_mode === 'REPORTER_SECURED' ? 'Diamankan sementara pelapor; perlu dijemput.' : task.custody_mode === 'REPORTED_HANDED_TO_STAFF' ? `Pelapor menyatakan sudah menyerahkan kepada ${task.reported_staff_name} di ${task.reported_storage_location}; konfirmasi penerimaan diperlukan.` : 'Barang masih di lokasi penemuan; perlu diambil.'}</p><TaskPhoto itemId={task.id} /></div><form className="data-form compact" onSubmit={submit}><Field label="Lokasi penyimpanan resmi" required><input name="storage_location" maxLength="240" required /></Field><Field label="Catatan petugas"><input name="catatan" maxLength="10000" /></Field><button className="primary-btn" disabled={busy}>Konfirmasi barang diterima</button></form></article>
+  return <article className="custody-task"><div className="custody-task-info"><b>{task.item_no} · {task.nama_barang}</b><p>{task.kategori} · {task.lokasi}</p><Status value={task.status} /><p>{task.custody_mode === 'REPORTER_SECURED' ? 'Diamankan sementara pelapor; perlu dijemput.' : task.custody_mode === 'REPORTED_HANDED_TO_STAFF' ? `Pelapor menyatakan sudah menyerahkan kepada ${task.reported_staff_name} di ${task.reported_storage_location}; konfirmasi penerimaan diperlukan.` : 'Barang masih di lokasi penemuan; perlu diambil.'}</p><TaskPhoto itemId={task.id} /></div><form className="data-form compact" onSubmit={submit}><Field label="Lokasi penyimpanan resmi" required><input name="storage_location" maxLength="240" required /></Field><Field label="Catatan petugas"><input name="catatan" maxLength="10000" /></Field><button className="primary-btn" disabled={busy}>Konfirmasi barang diterima</button></form></article>
 }
 
 function TaskPhoto({ itemId }) {
   const [photo, setPhoto] = useState('')
-  useEffect(() => { let url; api.get(`/lost-found/items/${itemId}/photo`, { responseType: 'blob' }).then(({ data }) => { url = URL.createObjectURL(data); setPhoto(url) }).catch(() => {}); return () => { if (url) URL.revokeObjectURL(url) } }, [itemId])
-  return photo ? <img className="task-photo" src={photo} alt="Foto barang temuan" /> : null
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    let active = true
+    let objectUrl = ''
+    setPhoto('')
+    setFailed(false)
+    api.get(`/lost-found/items/${itemId}/photo`, { responseType: 'blob' }).then(({ data }) => {
+      if (!active) return
+      objectUrl = URL.createObjectURL(data)
+      setPhoto(objectUrl)
+    }).catch(() => { if (active) setFailed(true) })
+    return () => { active = false; if (objectUrl) URL.revokeObjectURL(objectUrl) }
+  }, [itemId])
+  if (photo && !failed) return <img className="task-photo" src={photo} alt="Foto barang temuan" onError={() => setFailed(true)} />
+  return <div className="task-photo-fallback"><PackageSearch size={20} aria-hidden="true" /><span>Foto barang tidak tersedia.</span></div>
 }
 
 function PickupTaskList({ tasks }) {
@@ -565,19 +619,144 @@ function FacilityForm({ units, buildings, faculties, programs, onSubmit, busy })
 }
 
 function FacilityCard({ facility, units = [], buildings = [], faculties = [], programs = [], isAdmin = false, busy = false, runAction = async () => false, reload = async () => {} }) {
-  const [detail, setDetail] = useState(null)
+  const [detail, setDetail] = useState(facility)
+  const [detailsOpen, setDetailsOpen] = useState(false)
+  const [editOpen, setEditOpen] = useState(false)
+  const [loadingDetail, setLoadingDetail] = useState(false)
   const [error, setError] = useState('')
-  const showDetails = async () => {
-    if (detail) { setDetail(null); return }
-    try { const { data } = await api.get(`/directory/facilities/${facility.id}`); setDetail(data); setError('') }
-    catch (requestError) { setError(getErrorMessage(requestError)) }
+  const [imageFailed, setImageFailed] = useState(false)
+  const image = detail?.foto_url !== undefined ? detail.foto_url : facility.foto_url
+
+  useEffect(() => setImageFailed(false), [image])
+
+  const loadDetail = async () => {
+    if (detail?.guides) return detail
+    setLoadingDetail(true)
+    try {
+      const { data } = await api.get(`/directory/facilities/${facility.id}`)
+      setDetail(data)
+      setError('')
+      return data
+    } catch (requestError) {
+      setError(getErrorMessage(requestError))
+      return null
+    } finally {
+      setLoadingDetail(false)
+    }
   }
-  const saveFacility = async (event) => { event.preventDefault(); const form = event.currentTarget; const values = Object.fromEntries(new FormData(form)); for (const key of ['unit_id','building_id','faculty_id','study_program_id','foto_url','kontak','source_url','latitude','longitude']) if (values[key] === '') values[key] = null; for (const key of ['latitude','longitude']) if (values[key] !== null) values[key] = Number(values[key]); values.is_active = values.is_active === 'true'; const result = await runAction(() => api.patch(`/directory/facilities/${facility.id}`, values), 'Fasilitas diperbarui.', async () => { await reload(); const { data } = await api.get(`/directory/facilities/${facility.id}`); setDetail(data) }); if (result) form.reset() }
-  const addGuide = async (event) => { event.preventDefault(); const form = event.currentTarget; const values = Object.fromEntries(new FormData(form)); const result = await runAction(() => api.post(`/directory/facilities/${facility.id}/guides`, values), 'Panduan ditambahkan.', async () => { const { data } = await api.get(`/directory/facilities/${facility.id}`); setDetail(data) }); if (result) form.reset() }
-  const image = detail?.foto_url || facility.foto_url
-  return <article className="facility-card" id={`directory-facility-${facility.id}`}><div className="facility-image">{image ? <img src={image} alt={`Foto ${facility.nama}`} loading="lazy" onError={(event) => { event.currentTarget.style.display = 'none' }} /> : <Building2 size={22} />}</div><div className="facility-info"><span>{facility.jenis}</span><h3>{facility.nama}</h3><p>{facility.building_nama || facility.gedung}{facility.lantai ? ` · Lantai ${facility.lantai}` : ''}</p>{(facility.faculty_nama || facility.program_nama) && <small>{[facility.faculty_nama, facility.program_nama].filter(Boolean).join(' · ')}</small>}<div className="catalog-relations">{facility.building_id && <a href={`#directory-buildings-${facility.building_id}`}>{facility.building_nama || 'Gedung terkait'}</a>}{facility.faculty_id && <a href={`#directory-faculties-${facility.faculty_id}`}>{facility.faculty_nama || 'Fakultas terkait'}</a>}{facility.study_program_id && <a href={`#directory-programs-${facility.study_program_id}`}>{facility.program_nama || 'Program studi terkait'}</a>}</div>{facility.unit_nama && <small>{facility.unit_nama}</small>}{facility.is_active === false && <small>Nonaktif (arsip)</small>}<VerificationBadge value={facility.verification_status} /><button className="text-button" onClick={showDetails}>{detail ? 'Tutup detail' : 'Detail & panduan'}</button>{isAdmin && <button className="text-button" onClick={() => setDetail(detail || facility)}>Kelola fasilitas</button>}{error && <small className="inline-error">{error}</small>}{detail && <div className="facility-detail"><p>{detail.deskripsi_lokasi}</p>{detail.jam_operasional && <small>Jam operasional: {detail.jam_operasional}</small>}{detail.kontak && <small>Kontak: {detail.kontak}</small>}{detail.source_url && <a href={detail.source_url} target="_blank" rel="noreferrer">Sumber resmi</a>}{detail.latitude != null && detail.longitude != null && <a href={`https://www.openstreetmap.org/?mlat=${detail.latitude}&mlon=${detail.longitude}#map=18/${detail.latitude}/${detail.longitude}`} target="_blank" rel="noreferrer">Lihat peta</a>}{detail.guides?.map((guide) => <details key={guide.id}><summary>{guide.judul}</summary><p>{guide.langkah}</p></details>)}{isAdmin && <><details><summary>Edit informasi fasilitas</summary><form className="data-form compact" onSubmit={saveFacility}><Field label="Nama"><input name="nama" defaultValue={detail.nama || facility.nama} maxLength="180" /></Field><Field label="Jenis"><input name="jenis" defaultValue={detail.jenis || facility.jenis} maxLength="120" /></Field><Field label="Gedung / lokasi"><input name="gedung" defaultValue={detail.gedung || facility.gedung} maxLength="120" /></Field><Field label="Lantai"><input name="lantai" defaultValue={detail.lantai || ''} maxLength="40" /></Field><Field label="Deskripsi"><textarea name="deskripsi_lokasi" defaultValue={detail.deskripsi_lokasi || ''} maxLength="10000" /></Field><Field label="Jam operasional"><input name="jam_operasional" defaultValue={detail.jam_operasional || ''} maxLength="240" /></Field><Field label="Kontak"><input name="kontak" defaultValue={detail.kontak || ''} maxLength="500" /></Field><Field label="Unit"><select name="unit_id" defaultValue={detail.unit_id || ''}><option value="">Tidak terkait</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.nama}</option>)}</select></Field><Field label="Gedung terkait"><select name="building_id" defaultValue={detail.building_id || ''}><option value="">Belum ditentukan</option>{buildings.map((row) => <option key={row.id} value={row.id}>{row.nama}</option>)}</select></Field><Field label="Fakultas"><select name="faculty_id" defaultValue={detail.faculty_id || ''}><option value="">Tidak terkait</option>{faculties.map((row) => <option key={row.id} value={row.id}>{row.nama}</option>)}</select></Field><Field label="Program studi"><select name="study_program_id" defaultValue={detail.study_program_id || ''}><option value="">Tidak terkait</option>{programs.map((row) => <option key={row.id} value={row.id}>{row.nama} ({row.jenjang})</option>)}</select></Field><Field label="Foto URL"><input name="foto_url" type="url" defaultValue={detail.foto_url || ''} maxLength="2000" /></Field><Field label="Sumber URL"><input name="source_url" type="url" defaultValue={detail.source_url || ''} maxLength="2000" /></Field><Field label="Status verifikasi"><select name="verification_status" defaultValue={detail.verification_status || 'NEEDS_REVIEW'}><option value="NEEDS_REVIEW">Perlu verifikasi</option><option value="VERIFIED">Terverifikasi</option></select></Field><Field label="Status tayang"><select name="is_active" defaultValue={String(detail.is_active ?? true)}><option value="true">Aktif</option><option value="false">Nonaktif</option></select></Field><Field label="Latitude"><input name="latitude" type="number" step="any" defaultValue={detail.latitude ?? ''} /></Field><Field label="Longitude"><input name="longitude" type="number" step="any" defaultValue={detail.longitude ?? ''} /></Field><button className="primary-btn" disabled={busy}>Simpan perubahan</button></form></details><details><summary>Tambah panduan</summary><form className="data-form compact" onSubmit={addGuide}><Field label="Judul"><input name="judul" required maxLength="200" /></Field><Field label="Langkah"><textarea name="langkah" required maxLength="20000" /></Field><button className="primary-btn" disabled={busy}>Tambah panduan</button></form></details><button className="text-button danger-text" disabled={busy} onClick={() => runAction(() => api.delete(`/directory/facilities/${facility.id}`), 'Fasilitas dihapus.', reload)}>Hapus fasilitas</button></>}</div>}</div></article>
+
+  const toggleDetails = async () => {
+    if (detailsOpen) { setDetailsOpen(false); return }
+    setDetailsOpen(true)
+    await loadDetail()
+  }
+
+  const toggleEdit = async () => {
+    if (editOpen) { setEditOpen(false); return }
+    const loaded = await loadDetail()
+    if (loaded) setEditOpen(true)
+  }
+
+  const saveFacility = async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const values = Object.fromEntries(new FormData(form))
+    for (const key of ['unit_id','building_id','faculty_id','study_program_id','foto_url','kontak','source_url','latitude','longitude']) if (values[key] === '') values[key] = null
+    for (const key of ['latitude','longitude']) if (values[key] !== null) values[key] = Number(values[key])
+    values.is_active = values.is_active === 'true'
+    const saved = await runAction(() => api.patch(`/directory/facilities/${facility.id}`, values), 'Fasilitas diperbarui.', async () => {
+      await reload()
+      const { data } = await api.get(`/directory/facilities/${facility.id}`)
+      setDetail(data)
+    })
+    if (saved) setEditOpen(false)
+  }
+
+  const addGuide = async (event) => {
+    event.preventDefault()
+    const form = event.currentTarget
+    const values = Object.fromEntries(new FormData(form))
+    const saved = await runAction(() => api.post(`/directory/facilities/${facility.id}/guides`, values), 'Panduan ditambahkan.', async () => {
+      const { data } = await api.get(`/directory/facilities/${facility.id}`)
+      setDetail(data)
+    })
+    if (saved) form.reset()
+  }
+
+  const removeFacility = async () => {
+    const removed = await runAction(() => api.delete(`/directory/facilities/${facility.id}`), 'Fasilitas dihapus.', reload)
+    if (removed) { setEditOpen(false); setDetailsOpen(false) }
+  }
+
+  return <article className="facility-card" id={`directory-facility-${facility.id}`}>
+    <div className="facility-main">
+      <div className="facility-image">{image && !imageFailed ? <img src={image} alt={`Foto ${facility.nama}`} loading="lazy" onError={() => setImageFailed(true)} /> : <Building2 size={22} aria-hidden="true" />}</div>
+      <div className="facility-info">
+        <span>{facility.jenis}</span>
+        <h3>{facility.nama}</h3>
+        <p>{facility.building_nama || facility.gedung}{facility.lantai ? ` · Lantai ${facility.lantai}` : ''}</p>
+        {(facility.faculty_nama || facility.program_nama) && <small>{[facility.faculty_nama, facility.program_nama].filter(Boolean).join(' · ')}</small>}
+        <div className="catalog-relations">{facility.building_id && <a href={`#directory-buildings-${facility.building_id}`}>{facility.building_nama || 'Gedung terkait'}</a>}{facility.faculty_id && <a href={`#directory-faculties-${facility.faculty_id}`}>{facility.faculty_nama || 'Fakultas terkait'}</a>}{facility.study_program_id && <a href={`#directory-programs-${facility.study_program_id}`}>{facility.program_nama || 'Program studi terkait'}</a>}</div>
+        {facility.unit_nama && <small>{facility.unit_nama}</small>}
+        {facility.is_active === false && <small>Nonaktif (arsip)</small>}
+        <VerificationBadge value={facility.verification_status} />
+      </div>
+    </div>
+    <div className="facility-controls">
+      <div className={`facility-actions ${isAdmin ? 'managed' : ''}`}>
+        <button type="button" className="text-button" aria-expanded={detailsOpen} onClick={toggleDetails}>{detailsOpen ? 'Tutup detail' : 'Detail & panduan'}</button>
+        {isAdmin && <button type="button" className="text-button" aria-expanded={editOpen} onClick={toggleEdit}>{editOpen ? 'Tutup pengelolaan' : 'Kelola fasilitas'}</button>}
+      </div>
+      {error && <small className="inline-error">{error}</small>}
+      {loadingDetail && <p className="subtle">Memuat informasi fasilitas…</p>}
+      {detailsOpen && detail?.guides && <FacilityReadView detail={detail} />}
+      {editOpen && isAdmin && <section className="facility-management" aria-label={`Kelola ${facility.nama}`}>
+        <div className="facility-management-heading"><h4>Edit informasi fasilitas</h4><button type="button" className="text-button" onClick={() => setEditOpen(false)}>Batalkan</button></div>
+        <form className="data-form compact facility-edit-form" onSubmit={saveFacility}>
+          <Field label="Nama"><input name="nama" defaultValue={detail.nama || facility.nama} maxLength="180" /></Field>
+          <Field label="Jenis"><input name="jenis" defaultValue={detail.jenis || facility.jenis} maxLength="120" /></Field>
+          <Field label="Gedung / lokasi"><input name="gedung" defaultValue={detail.gedung || facility.gedung} maxLength="120" /></Field>
+          <Field label="Lantai"><input name="lantai" defaultValue={detail.lantai || ''} maxLength="40" /></Field>
+          <Field label="Deskripsi"><textarea name="deskripsi_lokasi" defaultValue={detail.deskripsi_lokasi || ''} maxLength="10000" /></Field>
+          <Field label="Jam operasional"><input name="jam_operasional" defaultValue={detail.jam_operasional || ''} maxLength="240" /></Field>
+          <Field label="Kontak"><input name="kontak" defaultValue={detail.kontak || ''} maxLength="500" /></Field>
+          <Field label="Unit"><select name="unit_id" defaultValue={detail.unit_id || ''}><option value="">Tidak terkait</option>{units.map((unit) => <option key={unit.id} value={unit.id}>{unit.nama}</option>)}</select></Field>
+          <Field label="Gedung terkait"><select name="building_id" defaultValue={detail.building_id || ''}><option value="">Belum ditentukan</option>{buildings.map((row) => <option key={row.id} value={row.id}>{row.nama}</option>)}</select></Field>
+          <Field label="Fakultas"><select name="faculty_id" defaultValue={detail.faculty_id || ''}><option value="">Tidak terkait</option>{faculties.map((row) => <option key={row.id} value={row.id}>{row.nama}</option>)}</select></Field>
+          <Field label="Program studi"><select name="study_program_id" defaultValue={detail.study_program_id || ''}><option value="">Tidak terkait</option>{programs.map((row) => <option key={row.id} value={row.id}>{row.nama} ({row.jenjang})</option>)}</select></Field>
+          <Field label="Foto URL"><input name="foto_url" type="url" defaultValue={detail.foto_url || ''} maxLength="2000" /></Field>
+          <Field label="Sumber URL"><input name="source_url" type="url" defaultValue={detail.source_url || ''} maxLength="2000" /></Field>
+          <Field label="Status verifikasi"><select name="verification_status" defaultValue={detail.verification_status || 'NEEDS_REVIEW'}><option value="NEEDS_REVIEW">Perlu verifikasi</option><option value="VERIFIED">Terverifikasi</option></select></Field>
+          <Field label="Status tayang"><select name="is_active" defaultValue={String(detail.is_active ?? true)}><option value="true">Aktif</option><option value="false">Nonaktif</option></select></Field>
+          <Field label="Latitude"><input name="latitude" type="number" step="any" defaultValue={detail.latitude ?? ''} /></Field>
+          <Field label="Longitude"><input name="longitude" type="number" step="any" defaultValue={detail.longitude ?? ''} /></Field>
+          <button className="primary-btn" disabled={busy}>Simpan perubahan</button>
+        </form>
+        <form className="data-form compact facility-guide-form" onSubmit={addGuide}><h4>Tambah panduan</h4><Field label="Judul"><input name="judul" required maxLength="200" /></Field><Field label="Langkah"><textarea name="langkah" required maxLength="20000" /></Field><button className="secondary-btn" disabled={busy}>Simpan panduan</button></form>
+        <button type="button" className="text-button danger-text facility-remove" disabled={busy} onClick={removeFacility}>Hapus fasilitas</button>
+      </section>}
+    </div>
+  </article>
 }
 
+function FacilityReadView({ detail }) {
+  const location = [detail.building_nama || detail.gedung, detail.lantai ? `Lantai ${detail.lantai}` : null].filter(Boolean).join(' · ')
+  const fields = [
+    ['Kategori', detail.jenis], ['Lokasi', location], ['Fakultas', detail.faculty_nama],
+    ['Program studi', detail.program_nama], ['Unit layanan', detail.unit_nama],
+    ['Deskripsi', detail.deskripsi_lokasi], ['Jam operasional', detail.jam_operasional],
+    ['Kontak', detail.kontak], ['Status verifikasi', detail.verification_status === 'VERIFIED' ? 'Terverifikasi' : detail.verification_status === 'NEEDS_REVIEW' ? 'Perlu verifikasi' : detail.verification_status],
+    ['Status tayang', detail.is_active === true ? 'Aktif' : detail.is_active === false ? 'Nonaktif' : null],
+  ].filter(([, value]) => value !== null && value !== undefined && value !== '')
+  return <section className="facility-detail" aria-label={`Detail ${detail.nama}`}>
+    <h4>{detail.nama}</h4>
+    <dl className="facility-detail-list">{fields.map(([label, value]) => <React.Fragment key={label}><dt>{label}</dt><dd>{value}</dd></React.Fragment>)}</dl>
+    {detail.foto_url && <a href={detail.foto_url} target="_blank" rel="noreferrer">Lihat foto fasilitas</a>}
+    {detail.source_url && <a href={detail.source_url} target="_blank" rel="noreferrer">Sumber resmi</a>}
+    {detail.latitude != null && detail.longitude != null && <a href={`https://www.openstreetmap.org/?mlat=${detail.latitude}&mlon=${detail.longitude}#map=18/${detail.latitude}/${detail.longitude}`} target="_blank" rel="noreferrer">Lihat peta</a>}
+    <div className="facility-guides"><h4>Panduan</h4>{detail.guides?.length ? detail.guides.map((guide) => <details key={guide.id}><summary>{guide.judul}</summary><p>{guide.langkah}</p></details>) : <p className="subtle">Belum ada panduan tersedia.</p>}</div>
+  </section>
+}
 function VerificationBadge({ value }) { return <small className={`verification-badge ${value === 'VERIFIED' ? 'verified' : ''}`}>{value === 'VERIFIED' ? 'Terverifikasi sumber' : 'Perlu verifikasi'}</small> }
 
 function CatalogSection({ title, kind, entries, faculties = [], programs = [], buildings = [], laboratories = [], isAdmin, busy, runAction, reload }) {

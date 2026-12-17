@@ -6,6 +6,8 @@ process.env.INTERNAL_SERVICE_KEY ??= 'test-only-not-used';
 const { directoryService } = await import('../src/services/directory-service.js');
 const { catalogRepository } = await import('../src/repositories/catalog-repository.js');
 const { directoryRepository } = await import('../src/repositories/directory-repository.js');
+const { notificationRepository } = await import('../src/repositories/notification-repository.js');
+const { notificationService } = await import('../src/services/notification-service.js');
 const { requireAdmin, requireUser } = await import('../src/http/internal-auth.js');
 
 test('catalog resources validate required relationships and constrained types', () => {
@@ -47,6 +49,27 @@ test('directory write middleware accepts ADM and rejects MHS/PTG/DSN', () => {
     assert.equal(result.authError, undefined);
     assert.equal(result.roleError?.status, 403);
   }
+});
+
+test('notifications are listed and marked read only for each signed-in role recipient', async () => {
+  const originalList = notificationRepository.list;
+  const originalMarkRead = notificationRepository.markRead;
+  const observed = [];
+  notificationRepository.list = async (recipientId) => { observed.push(['list', recipientId]); return []; };
+  notificationRepository.markRead = async (id, recipientId) => { observed.push(['read', id, recipientId]); return { id, recipient_id: recipientId, is_read: true }; };
+  try {
+    for (const [role, id] of [['MHS', 'mhs-id'], ['DSN', 'dsn-id'], ['PTG', 'ptg-id'], ['ADM', 'adm-id']]) {
+      await notificationService.list({ id, role }, {});
+      const row = await notificationService.markRead('notice-id', { id, role });
+      assert.equal(row.recipient_id, id);
+    }
+    assert.deepEqual(observed, [
+      ['list', 'mhs-id'], ['read', 'notice-id', 'mhs-id'],
+      ['list', 'dsn-id'], ['read', 'notice-id', 'dsn-id'],
+      ['list', 'ptg-id'], ['read', 'notice-id', 'ptg-id'],
+      ['list', 'adm-id'], ['read', 'notice-id', 'adm-id'],
+    ]);
+  } finally { notificationRepository.list = originalList; notificationRepository.markRead = originalMarkRead; }
 });
 
 test('facility cannot link to a program owned by a different faculty and derives its faculty otherwise', async () => {

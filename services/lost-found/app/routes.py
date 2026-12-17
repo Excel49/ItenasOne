@@ -12,7 +12,7 @@ from .file_storage import delete_image, save_image
 from .integrations import active_administrators, active_lost_found_staff, notify, user_identity, validate_pickup_officer
 from .repositories import item_repository
 from .schemas import ClaimCreate, ClaimDecision, ClaimMessage, ClaimMessageCreate, ClaimResponse, CustodyConfirmation, HandoverConfirmation, ItemCreated, ItemFoundCreate, ItemHistoryEvent, ItemPublic, ItemTracking, TicketValidation
-from .security import require_admin, require_internal_key, require_mhs, require_ptg, require_user
+from .security import require_admin, require_campus_user, require_internal_key, require_ptg, require_user
 
 logger = logging.getLogger("itenas_one.lost_found.routes")
 router = APIRouter(prefix="/items", tags=["Lost & Found"], dependencies=[Depends(require_internal_key)])
@@ -69,7 +69,7 @@ async def create_item(
     reported_storage_location: str | None = Form(default=None, max_length=240),
     user=Depends(require_user),
 ):
-    reporter_id = require_mhs(user)
+    reporter_id = require_campus_user(user)
     if not all(value.strip() for value in (kategori, nama_barang, deskripsi, lokasi)):
         raise HTTPException(400, "Text fields cannot be blank")
     found = None
@@ -112,7 +112,7 @@ async def create_item(
 
 @router.get("/mine", response_model=list[ItemPublic])
 def my_items(limit: Annotated[int, Query(ge=1, le=100)] = 25, offset: Annotated[int, Query(ge=0)] = 0, user=Depends(require_user)):
-    reporter_id = require_mhs(user)
+    reporter_id = require_campus_user(user)
     return item_repository.mine(reporter_id, limit, offset)
 
 
@@ -190,7 +190,7 @@ async def create_claim(
     bukti: UploadFile | None = File(default=None),
     user=Depends(require_user),
 ):
-    claimant_id = require_mhs(user)
+    claimant_id = require_campus_user(user)
     if not deskripsi_bukti.strip():
         raise HTTPException(400, "Claim evidence description cannot be blank")
     evidence_path = None
@@ -198,7 +198,7 @@ async def create_claim(
         evidence_path, _mime, _size = await save_image(bukti, "claims")
     try:
         identity=user_identity(claimant_id)
-        claim, reporter_id = item_repository.create_claim(item_id, claimant_id,identity.get("nama") or "Mahasiswa",identity.get("nim_nip") or "",ClaimCreate(deskripsi_bukti=deskripsi_bukti), evidence_path)
+        claim, reporter_id = item_repository.create_claim(item_id, claimant_id,identity.get("nama") or "Pengguna",identity.get("nim_nip") or "",ClaimCreate(deskripsi_bukti=deskripsi_bukti), evidence_path)
     except Exception:
         if evidence_path:
             delete_image(evidence_path)
@@ -219,7 +219,7 @@ def item_claims(item_id: UUID, user=Depends(require_user)):
     if role == "ADM":
         rows = item_repository.list_claims(None, None, 100, 0)
         return [_public_claim(row) for row in rows if row["item_id"] == item_id]
-    if role == "MHS":
+    if role in ("MHS", "DSN"):
         rows = item_repository.list_claims(actor_id, None, 100, 0)
         return [_public_claim(row) for row in rows if row["item_id"] == item_id]
     raise HTTPException(403, "This operation is not enabled for your role")
@@ -227,7 +227,7 @@ def item_claims(item_id: UUID, user=Depends(require_user)):
 
 @claim_router.get("/mine", response_model=list[ClaimResponse])
 def my_claims(user=Depends(require_user)):
-    claimant_id = require_mhs(user)
+    claimant_id = require_campus_user(user)
     return [_public_claim(row,include_ticket=True) for row in item_repository.list_claims(claimant_id, None, 100, 0)]
 
 
@@ -259,7 +259,7 @@ def get_claim_messages(claim_id: UUID, user=Depends(require_user)):
 @claim_router.post("/{claim_id}/messages", response_model=ClaimMessage, status_code=201)
 def post_claim_message(claim_id: UUID, body: ClaimMessageCreate, user=Depends(require_user)):
     actor_id,role=user
-    if role not in ("ADM","MHS"):
+    if role not in ("ADM","MHS","DSN"):
         raise HTTPException(403,"Only the claimant and ADM may participate in claim conversations")
     identity=user_identity(actor_id)
     message=item_repository.add_claim_message(claim_id,actor_id,role,identity.get("nama") or "Pengguna",body.message)

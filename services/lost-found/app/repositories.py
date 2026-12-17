@@ -281,24 +281,25 @@ class ItemRepository:
             claim = conn.execute("SELECT claimant_id FROM lost_found_schema.claims WHERE id=%s", (claim_id,)).fetchone()
             if not claim:
                 raise HTTPException(404, "Claim was not found")
-            if role != "ADM" and (role != "MHS" or claim["claimant_id"] != actor_id):
+            if role != "ADM" and (role not in ("MHS", "DSN") or claim["claimant_id"] != actor_id):
                 raise HTTPException(403, "You may not access this claim conversation")
             return conn.execute("SELECT id,claim_id,author_id,author_role,author_name,message,created_at FROM lost_found_schema.claim_messages WHERE claim_id=%s ORDER BY created_at,id", (claim_id,)).fetchall()
 
     def add_claim_message(self, claim_id: UUID, actor_id: UUID, role: str, author_name: str, message: str) -> dict[str, Any]:
-        if role not in ("ADM", "MHS"):
+        if role not in ("ADM", "MHS", "DSN"):
             raise HTTPException(403, "Only the claimant and ADM may participate in claim conversations")
+        participant_role = "ADM" if role == "ADM" else "MHS"
         with pool.connection() as conn, conn.transaction():
             claim = conn.execute("SELECT claimant_id,status,item_id FROM lost_found_schema.claims WHERE id=%s FOR UPDATE", (claim_id,)).fetchone()
             if not claim:
                 raise HTTPException(404, "Claim was not found")
-            if role == "MHS" and claim["claimant_id"] != actor_id:
+            if participant_role == "MHS" and claim["claimant_id"] != actor_id:
                 raise HTTPException(403, "You may only reply to your own claim")
             message_row = conn.execute(
                 "INSERT INTO lost_found_schema.claim_messages(claim_id,author_id,author_role,author_name,message) VALUES(%s,%s,%s,%s,%s) RETURNING id,claim_id,author_id,author_role,author_name,message,created_at",
-                (claim_id,actor_id,role,author_name.strip(),message.strip()),
+                (claim_id,actor_id,participant_role,author_name.strip(),message.strip()),
             ).fetchone()
-            if role == "MHS" and claim["status"] == "Perlu Informasi":
+            if participant_role == "MHS" and claim["status"] == "Perlu Informasi":
                 conn.execute("UPDATE lost_found_schema.claims SET status='Diajukan' WHERE id=%s", (claim_id,))
                 conn.execute("UPDATE lost_found_schema.items SET status='Klaim Diajukan' WHERE id=%s AND status='Perlu Informasi'", (claim["item_id"],))
                 conn.execute("INSERT INTO lost_found_schema.item_history(item_id,status_lama,status_baru,actor_id,catatan) VALUES(%s,'Perlu Informasi','Klaim Diajukan',%s,%s)", (claim["item_id"],actor_id,f"CLAIM_ID={claim_id}; pemohon mengirim informasi tambahan"))

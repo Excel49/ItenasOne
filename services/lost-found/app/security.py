@@ -24,10 +24,10 @@ def require_user(
         raise HTTPException(status_code=401, detail="Invalid user context") from exc
 
 
-def require_mhs(user: tuple[UUID, str]) -> UUID:
+def require_campus_user(user: tuple[UUID, str]) -> UUID:
     user_id, role = user
-    if role != "MHS":
-        raise HTTPException(status_code=403, detail="Only MHS Lost & Found submission is enabled")
+    if role not in {"MHS", "DSN"}:
+        raise HTTPException(status_code=403, detail="This operation is not enabled for your role")
     return user_id
 
 

@@ -33,6 +33,8 @@ class MemoryWorkflow:
     def __init__(self):
         self.mhs_reporter = uuid4()
         self.mhs_claimant = uuid4()
+        self.dsn_reporter = uuid4()
+        self.dsn_claimant = uuid4()
         self.admin = uuid4()
         self.ptg = uuid4()
         self.other_ptg = uuid4()
@@ -58,6 +60,9 @@ class MemoryWorkflow:
 
     def get_owner(self, item_id):
         return self.item if self.item and self.item["id"] == item_id else None
+
+    def mine(self, reporter_id, limit, offset):
+        return [self.item] if self.item and self.item["reporter_id"] == reporter_id else []
 
     def ptg_tasks(self, actor_id):
         custody = [self.item] if self.item and self.item["status"] in ("Menunggu Pengambilan", "Diamankan Pelapor") else []
@@ -108,14 +113,15 @@ class MemoryWorkflow:
 
     def claim_messages(self, claim_id, actor_id, role):
         if not self.claim or self.claim["id"] != claim_id: raise HTTPException(404, "missing")
-        if role != "ADM" and (role != "MHS" or self.claim["claimant_id"] != actor_id): raise HTTPException(403, "private")
+        if role != "ADM" and (role not in ("MHS", "DSN") or self.claim["claimant_id"] != actor_id): raise HTTPException(403, "private")
         return self.messages
 
     def add_claim_message(self, claim_id, actor_id, role, author_name, message):
         self.claim_messages(claim_id, actor_id, role)
-        row={"id":len(self.messages)+1,"claim_id":claim_id,"author_id":actor_id,"author_role":role,"author_name":author_name,"message":message,"created_at":datetime.now(timezone.utc)}
+        participant_role = "ADM" if role == "ADM" else "MHS"
+        row={"id":len(self.messages)+1,"claim_id":claim_id,"author_id":actor_id,"author_role":participant_role,"author_name":author_name,"message":message,"created_at":datetime.now(timezone.utc)}
         self.messages.append(row)
-        if role == "MHS" and self.claim["status"] == "Perlu Informasi":
+        if participant_role == "MHS" and self.claim["status"] == "Perlu Informasi":
             self.claim["status"]="Diajukan"; self.item["status"]="Klaim Diajukan"
         return row
 
@@ -147,6 +153,8 @@ class ClaimWorkflowRouteTests(unittest.IsolatedAsyncioTestCase):
         self.repo=MemoryWorkflow()
         self.identities={self.repo.mhs_reporter:{"id":str(self.repo.mhs_reporter),"nama":"Pelapor Demo","nim_nip":"MHS-1","role":"MHS","status":"ACTIVE"},
             self.repo.mhs_claimant:{"id":str(self.repo.mhs_claimant),"nama":"Pemilik Demo","nim_nip":"MHS-2","role":"MHS","status":"ACTIVE"},
+            self.repo.dsn_reporter:{"id":str(self.repo.dsn_reporter),"nama":"Dosen Pelapor","nim_nip":"DSN-1","role":"DSN","status":"ACTIVE"},
+            self.repo.dsn_claimant:{"id":str(self.repo.dsn_claimant),"nama":"Dosen Pemilik","nim_nip":"DSN-2","role":"DSN","status":"ACTIVE"},
             self.repo.admin:{"id":str(self.repo.admin),"nama":"Admin Demo","role":"ADM","status":"ACTIVE"},
             self.repo.ptg:{"id":str(self.repo.ptg),"nama":"Petugas Demo","nim_nip":"PTG-1","role":"PTG","status":"ACTIVE"}}
         patches=[patch.object(routes,"item_repository",self.repo),patch.object(routes,"user_identity",lambda user_id:self.identities[user_id]),
@@ -158,6 +166,38 @@ class ClaimWorkflowRouteTests(unittest.IsolatedAsyncioTestCase):
 
     async def _stop_patches(self, patches):
         for item in reversed(patches): item.stop()
+
+    async def test_dsn_can_report_and_claim_personally_without_staff_access(self):
+        report = await routes.create_item("HILANG", "Aksesori", "Kartu", "Kartu identitas", "Ruang Dosen", date(2026,12,15),
+            None, None, None, None, None, None, user=(self.repo.dsn_reporter,"DSN"))
+        self.assertEqual(report["reporter_id"], self.repo.dsn_reporter)
+        self.assertEqual(routes.my_items(user=(self.repo.dsn_reporter,"DSN"))[0]["id"], report["id"])
+        self.assertEqual(routes.my_items(user=(self.repo.dsn_claimant,"DSN")), [])
+
+        self.repo.create(self.repo.mhs_reporter,"TEMUAN","Elektronik","Flashdisk","USB hitam","Gedung A",date(2026,12,15),"items/demo.png",
+            {"custody_mode":"AT_LOCATION","kondisi_barang":"Baik","waktu_penemuan":datetime.now(timezone.utc)})
+        routes.confirm_custody(self.repo.item["id"],CustodyConfirmation(storage_location="Kantor Sarpras"),user=(self.repo.ptg,"PTG"))
+        claim = await routes.create_claim(self.repo.item["id"],"Bukti kepemilikan",None,user=(self.repo.dsn_claimant,"DSN"))
+        self.assertEqual(claim["claimant_id"],self.repo.dsn_claimant)
+        self.assertEqual(routes.my_claims(user=(self.repo.dsn_claimant,"DSN"))[0]["id"],claim["id"])
+        self.assertEqual(routes.my_claims(user=(self.repo.dsn_reporter,"DSN")),[])
+        reply = routes.post_claim_message(claim["id"],ClaimMessageCreate(message="Saya dapat menjelaskan cirinya."),user=(self.repo.dsn_claimant,"DSN"))
+        self.assertEqual(reply["author_role"],"MHS")  # persisted participant kind satisfies the existing DB constraint
+        with self.assertRaises(HTTPException) as queue_error:
+            routes.claims_queue(user=(self.repo.dsn_claimant,"DSN"))
+        self.assertEqual(queue_error.exception.status_code,403)
+        with self.assertRaises(HTTPException) as custody_error:
+            routes.confirm_custody(self.repo.item["id"],CustodyConfirmation(storage_location="Loket"),user=(self.repo.dsn_claimant,"DSN"))
+        self.assertEqual(custody_error.exception.status_code,403)
+        with self.assertRaises(HTTPException) as task_error:
+            routes.ptg_tasks(user=(self.repo.dsn_claimant,"DSN"))
+        self.assertEqual(task_error.exception.status_code,403)
+        with self.assertRaises(HTTPException) as decision_error:
+            routes.decide_claim(claim["id"],ClaimDecision(decision="REJECTED",catatan="Tidak sesuai"),user=(self.repo.dsn_claimant,"DSN"))
+        self.assertEqual(decision_error.exception.status_code,403)
+        with self.assertRaises(HTTPException) as message_privacy_error:
+            routes.get_claim_messages(claim["id"],user=(self.repo.dsn_reporter,"DSN"))
+        self.assertEqual(message_privacy_error.exception.status_code,403)
 
     async def test_mhs_ptg_admin_complete_custody_claim_conversation_ticket_and_one_time_handover(self):
         from starlette.datastructures import Headers

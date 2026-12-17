@@ -164,6 +164,34 @@ class WorkflowConnection:
 
 
 class AssignmentFlowTests(unittest.TestCase):
+    def test_dsn_can_create_and_read_only_own_complaints_without_staff_actions(self):
+        connection = WorkflowConnection()
+        dsn_id = UUID("eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee")
+        other_dsn_id = UUID("ffffffff-ffff-4fff-8fff-ffffffffffff")
+        with (
+            patch.object(repositories.pool, "connection", return_value=connection),
+            patch.object(routes, "validate_unit"),
+            patch.object(routes, "create_notification"),
+        ):
+            created = routes.create_ticket(
+                TicketCreate(category_id=9, gedung="Demo", judul="Lampu", deskripsi="Lampu mati", prioritas="Normal"),
+                (dsn_id, "DSN", None),
+            )
+            self.assertEqual(connection.ticket["reporter_id"], dsn_id)
+            self.assertEqual(routes.ticket_detail(created["id"], (dsn_id, "DSN", None))["id"], created["id"])
+            with self.assertRaises(HTTPException) as private_error:
+                routes.ticket_detail(created["id"], (other_dsn_id, "DSN", None))
+            self.assertEqual(private_error.exception.status_code, 403)
+            with self.assertRaises(HTTPException) as queue_error:
+                routes.queue(status=None, limit=25, offset=0, user=(dsn_id, "DSN", None))
+            self.assertEqual(queue_error.exception.status_code, 403)
+            with self.assertRaises(HTTPException) as status_error:
+                routes.update_ticket_status(created["id"], StatusUpdate(status="Diproses"), (dsn_id, "DSN", None))
+            self.assertEqual(status_error.exception.status_code, 403)
+            with self.assertRaises(HTTPException) as assignment_error:
+                routes.assign_ticket(created["id"], AssignmentUpdate(assigned_unit_id=UNIT_ID, assigned_officer_id=OFFICER_ID), (dsn_id, "DSN", None))
+            self.assertEqual(assignment_error.exception.status_code, 403)
+
     def test_category_to_unit_queue_assignment_status_and_history(self):
         connection = WorkflowConnection()
         with (

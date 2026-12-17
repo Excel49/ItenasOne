@@ -16,7 +16,7 @@ from .schemas import (
     PublicTrackingResponse, StatusUpdate, TicketCreate, TicketCreated, TicketDetail,
     TicketHistoryEvent, TicketSummary,
 )
-from .security import require_admin, require_internal_key, require_mhs, require_user
+from .security import require_admin, require_internal_key, require_service_user, require_user
 
 logger = logging.getLogger("itenas_one.complaint_ticket.routes")
 router = APIRouter(prefix="/complaints", tags=["Complaints"], dependencies=[Depends(require_internal_key)])
@@ -28,7 +28,7 @@ def _owned_or_assigned(ticket_id: UUID, user: tuple[UUID, str, UUID | None]) -> 
     ticket = ticket_repository.get(ticket_id)
     if not ticket:
         raise HTTPException(404, "Ticket was not found")
-    if role == "ADM" or role == "MHS" and ticket["reporter_id"] == user_id:
+    if role == "ADM" or role in ("MHS", "DSN") and ticket["reporter_id"] == user_id:
         return ticket
     if role == "PTG" and unit_id is not None and ticket["assigned_unit_id"] == unit_id and ticket["assigned_officer_id"] == user_id:
         return ticket
@@ -69,7 +69,7 @@ def delete_category(category_id: Annotated[int, Path(gt=0)], user=Depends(requir
 
 @router.post("", response_model=TicketCreated, status_code=201)
 def create_ticket(body: TicketCreate, user=Depends(require_user)):
-    reporter_id = require_mhs(user)
+    reporter_id = require_service_user(user)
     category = ticket_repository.get_category(body.category_id)
     if category is None:
         raise HTTPException(404, "Category was not found")
@@ -102,7 +102,7 @@ def my_tickets(
     offset: Annotated[int, Query(ge=0)] = 0,
     user=Depends(require_user),
 ):
-    reporter_id = require_mhs(user)
+    reporter_id = require_service_user(user)
     return ticket_repository.list_mine(reporter_id, limit, offset)
 
 
@@ -181,7 +181,7 @@ def ticket_history(ticket_id: UUID, user=Depends(require_user)):
 
 @router.patch("/{ticket_id}/additional-data")
 def complete_additional_data(ticket_id: UUID, body: AdditionalDataUpdate, user=Depends(require_user)):
-    reporter_id = require_mhs(user)
+    reporter_id = require_service_user(user)
     updated = ticket_repository.replace_additional_data(ticket_id, reporter_id, body.deskripsi)
     return updated
 
@@ -232,7 +232,7 @@ def assignable_officers(ticket_id: UUID, user=Depends(require_user)):
 
 @router.post("/{ticket_id}/attachments", status_code=201)
 async def upload_attachment(ticket_id: UUID, file: UploadFile = File(...), user=Depends(require_user)):
-    reporter_id = require_mhs(user)
+    reporter_id = require_service_user(user)
     relative_path, mime, size = await save_image(file, "complaints")
     try:
         result = ticket_repository.add_attachment(ticket_id, reporter_id, relative_path, mime, size)

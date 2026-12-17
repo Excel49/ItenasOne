@@ -127,6 +127,46 @@ test('Gateway permits PTG Lost & Found tasks and denies MHS access to the PTG qu
   } finally { global.fetch = priorFetch; process.env.INTERNAL_SERVICE_KEY = priorKey; }
 });
 
+test('Gateway enables DSN personal service endpoints and denies staff-only operations', async () => {
+  const priorFetch = global.fetch;
+  const priorKey = process.env.INTERNAL_SERVICE_KEY;
+  process.env.INTERNAL_SERVICE_KEY = 'test-internal-service-key';
+  const calls = [];
+  global.fetch = async (url, init = {}) => {
+    calls.push({ url: String(url), init });
+    return String(url).includes('/sessions/validate') ? Response.json({ active: true }) : Response.json([]);
+  };
+  const dsn = buildProxyMiddleware({ verifyAsync: async () => ({ ...claims, role: 'DSN' }) });
+  try {
+    for (const [method, path] of [
+      ['GET', '/api/v1/complaints/mine'],
+      ['GET', '/api/v1/lost-found/claims/mine'],
+      ['GET', '/api/v1/notifications'],
+    ]) {
+      calls.length = 0;
+      const req = request('DSN'); req.method = method; req.originalUrl = path;
+      const res = responseRecorder();
+      await dsn(req, res, () => {});
+      assert.equal(res.code, 200, `${method} ${path} should be available to DSN`);
+      assert.equal(calls.length, 2);
+    }
+    for (const [method, path] of [
+      ['GET', '/api/v1/complaints'],
+      ['PATCH', '/api/v1/complaints/11111111-1111-4111-8111-111111111111/assignment'],
+      ['GET', '/api/v1/lost-found/tasks'],
+      ['POST', '/api/v1/lost-found/items/11111111-1111-4111-8111-111111111111/custody/confirm'],
+      ['PATCH', '/api/v1/lost-found/claims/11111111-1111-4111-8111-111111111111/decision'],
+    ]) {
+      calls.length = 0;
+      const req = request('DSN'); req.method = method; req.originalUrl = path;
+      const res = responseRecorder();
+      await dsn(req, res, () => {});
+      assert.equal(res.code, 403, `${method} ${path} must remain staff-only`);
+      assert.equal(calls.length, 1, 'forbidden operations must not be proxied to a business service');
+    }
+  } finally { global.fetch = priorFetch; process.env.INTERNAL_SERVICE_KEY = priorKey; }
+});
+
 test('Gateway rejects a revoked session before proxying to a business service', async () => {
   const priorFetch = global.fetch;
   const calls = [];

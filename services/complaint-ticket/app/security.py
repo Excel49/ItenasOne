@@ -32,10 +32,9 @@ def require_user(
     return parsed_id, role, unit_id
 
 
-def require_mhs(user: tuple[UUID, str, UUID | None]) -> UUID:
+def require_service_user(user: tuple[UUID, str, UUID | None]) -> UUID:
     user_id, role, _unit_id = user
-    if role != "MHS":
-        # DSN capabilities are deliberately denied until the proposal is clarified.
+    if role not in ("MHS", "DSN"):
         raise HTTPException(status_code=403, detail="This operation is not enabled for your role")
     return user_id
 
